@@ -9,19 +9,20 @@
 **Mesaj gönderme** (ilk kurulumda kapalıdır; **bir kez açılınca sen kapatana kadar açık kalır**, yeniden açılışta da)
 - Metin, yalnız mesajlaşma araçları (`SendMessage`, `ListAgents`) olan küçük bir `claude -p` oturumuyla iletilir; her oturum tek mesaj için kullanılır. Bu iki araç ona önceden izinlidir: her mesajda ayrıca onay sorulmaz.
 - Alıcı bunu **başka oturumdan gelen mesaj** olarak görür: izin penceresini cevaplayamaz, izin sayılmaz. Metne "kullanıcıdan" gibi bir ek konmaz.
-- Mesaj izni açıkken bir sonraki aktarıcı hazır bekler (hız için). Ona eklediğimiz bir hook, o anda telefondan yazılan metin ve alıcı dışındaki her gönderimi engeller. Hook çalışamazsa gönderim yine engellenir (`onFailure: block`; **Claude Code 2.1.295 ya da yenisi gerekir**, eskisinde bu güvence yoktur).
-- Karşılaştırma için metin, gönderim süresince `~/.remote-office/message-*.json` dosyasında durur, sonra silinir.
+- Mesaj izni açıkken bir sonraki aktarıcı hazır bekler (hız için). Ona eklediğimiz bir hook, o anda telefondan yazılan metin ve alıcı dışındaki her gönderimi engeller. Hook çalışamazsa gönderim yine engellenir (`onFailure: block`). Claude Code 2.1.295'ten eskiyse ya da ayarlarında `disableAllHooks` açıksa mesaj gönderme **açılmaz**. Kurum yönetimli ayarlar kontrol edilmez.
+- Karşılaştırma için metin, gönderim süresince `~/.remote-office/message-*.json` dosyasında durur, sonra silinir (çökme olursa bir sonraki açılışta).
 - Senin Claude Code ayarların (yasak kuralları, hook'lar) bu aktarıcıya da uygulanır; atlanmaz. İzin modu her zaman `default`'tur, kendi varsayılanın bypass olsa bile.
 - **Asıl risk:** uygulama çalışırken ve mesaj izni açıkken kilidi açık telefonu ele geçiren, auto modda çalışan oturumlara iş yaptırabilir.
 - Bilgisayarda senin adına çalışan bir süreç (bir Claude oturumu da) bu araçla yeni yetki kazanmaz; `claude` zaten elindedir.
 - Telefondan **onay verme yoktur**: bunun güvenli yolu sabit bir ad ister.
 
 **Bağlantı**
-- Yalnız bilgisayarın özel ağ adresinde; HTTPS; yanlış `Host` ve başka siteden gelen istek reddedilir.
-- Eşleştirme kodu: 8 haneli, 10 dakika, tek kullanım, 5 deneme; yalnız ekranda, diske yazılmaz.
-- Sertifika: telefona bir kök kurulur, kökün anahtarı hemen silinir. Bilgisayarda kalan imza anahtarı yalnız özel ağ adresleri için sertifika üretebilir (`openssl` doğrulamasıyla sınandı, telefonda sınanmadı). Bilgisayardaki herhangi bir süreç onu okuyup yerel adresleri taklit edebilir.
-- İlk kurulumda kök sertifika düz HTTP ile gider: yalnız kendi ağında kur.
-- Açılış kilidi bir "başında mısın" kontrolüdür; bilgisayarda senin adına çalışan bir süreç sunucuyu kilitsiz de başlatabilir ya da kodu değiştirebilir.
+- Yalnız bilgisayarın özel ağ adresinde; HTTPS; yanlış `Host` ve başka siteden gelen istek reddedilir. Bilinen VPN bağdaştırıcıları atlanır; tanınmayan bir VPN adı elenmeyebilir.
+- Eşleştirme kodu: 8 haneli, 10 dakika, tek kullanım, adres başına 5 (toplam 40) deneme; yalnız ekranda, diske yazılmaz.
+- Sertifika: telefona bir kök kurulur, kökün anahtarı hemen silinir. Hem kök hem bilgisayarda kalan imza anahtarı yalnız özel ağ (IPv4) adresleriyle sınırlıdır; web ve e-posta adı veremez (`openssl` doğrulamasıyla sınandı, telefonda sınanmadı). Bilgisayardaki herhangi bir süreç imza anahtarını okuyup yerel adresleri taklit edebilir.
+- **İlk kurulum düz HTTP ile olur:** ağa müdahale edebilen biri sayfayı ve sertifikayı değiştirebilir. Bu yüzden o sayfadan eşleştirme kodu geçmez ve bilgisayar ekranı sertifikanın parmak izini gösterir: **karşılaştır**, farklıysa sertifikayı sil. İlk kurulumu güvendiğin ağda yap.
+- Açılış kilidi bir "başında mısın" kontrolüdür; bilgisayarda senin adına çalışan bir süreç sunucuyu kilitsiz de başlatabilir, sertifikaları ya da kodu değiştirebilir. Bilgisayarın zaten ele geçirilmişse bu araç seni korumaz.
+- Linux'ta `sudo` parola sormuyorsa kilit yoktur: yalnız izlenir, mesaj gönderme açılmaz.
 - **Çalınan telefon:** simgeden "Çık" de (telefonun anahtarı silinir), mesaj iznini kapat; sertifikayı da yenilemek için `node server.js reset`.
 
 Windows ve Linux tarafı gerçek bir bilgisayarda henüz denenmedi.

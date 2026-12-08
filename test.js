@@ -2,7 +2,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), crypto = require('crypto'), tls = require('tls');
-const { lanAddress, ensureCA, serverCert, toView, pairing, deviceStore, createHandler, parseMessages, transcriptStore, addressOf, relayResult, relayer, findOpenssl, claudeCommand, qrRows, qrText } = require('./server');
+const { lanAddress, ensureCA, serverCert, toView, pairing, deviceStore, createHandler, parseMessages, transcriptStore, addressOf, relayResult, relayer, findOpenssl, claudeCommand, qrRows, qrText, whyNoSending } = require('./server');
 const { spawn, execFileSync } = require('child_process');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ro-'));
@@ -76,7 +76,7 @@ test('one root on the phone, and the key kept on the Mac can only vouch for priv
 
   // what a thief of issuer.key could try
   // 'control' is made the same way and must pass, so the others fail for the limit alone
-  for (const [n, san] of [['control', 'IP:10.9.9.9'], ['web', 'DNS:example.com'], ['public', 'IP:8.8.8.8']]) {
+  for (const [n, san] of [['control', 'IP:10.9.9.9'], ['web', 'DNS:example.com'], ['public', 'IP:8.8.8.8'], ['mail', 'email:a@example.com'], ['six', 'IP:fd00::1']]) {
     fs.writeFileSync(f(`${n}.ext`), `subjectAltName=${san}\nextendedKeyUsage=serverAuth\n`);
     ssl(['req', '-new', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-subj', '/CN=Remote Office server', '-keyout', f(`${n}.key`), '-out', f(`${n}.csr`)]);
     ssl(['x509', '-req', '-in', f(`${n}.csr`), '-CA', f('issuer.crt'), '-CAkey', f('issuer.key'), '-set_serial', '9', '-extfile', f(`${n}.ext`), '-out', f(`${n}.crt`)]);
@@ -115,8 +115,12 @@ test('a pairing code works once, expires and locks after five misses', () => {
   assert.ok(p.use(p.code));
   assert.ok(!p.use(p.code));
   const q = pairing();
-  for (let i = 0; i < 5; i++) assert.ok(!q.use('x'));
-  assert.ok(!q.use(q.code));
+  for (let i = 0; i < 5; i++) assert.ok(!q.use('x', 'a'));
+  assert.ok(!q.use(q.code, 'a'));
+  assert.ok(q.use(q.code, 'b')); // one address's misses do not shut out another
+  const flood = pairing();
+  for (let i = 0; i < 40; i++) flood.use('x', `h${i}`);
+  assert.ok(!flood.use(flood.code, 'new'));
   let now = 0;
   const r = pairing(() => now);
   now = 11 * 60000;
@@ -150,11 +154,15 @@ test('sessions are only readable by a paired phone, on the expected host', async
   assert.equal((await call('/', { headers: { host: 'evil.example' } })).status, 421);
   assert.equal((await call('/')).status, 200);
   assert.equal((await call('/../server.js')).status, 404);
+  assert.equal((await call('//')).status, 400); // used to throw and take the server down
+  assert.equal((await call('//a:99999')).status, 400);
   assert.equal((await call('/api/sessions')).status, 401);
   assert.equal((await call('/api/sessions', { headers: { cookie: 'ro=guess' } })).status, 401);
-  assert.equal((await call('/api/pair', { method: 'POST', body: 'wrong' })).status, 403);
+  const own = { origin: 'https://box:1' };
+  assert.equal((await call('/api/pair', { method: 'POST', body: 'wrong', headers: own })).status, 403);
+  assert.equal((await call('/api/pair', { method: 'POST', body: pair.code })).status, 403); // no Origin, no pairing
   for (let i = 0; i < 6; i++) await call('/api/pair', { method: 'POST', body: 'x', headers: { origin: 'https://evil.example' } });
-  const paired = await call('/api/pair', { method: 'POST', body: pair.code });
+  const paired = await call('/api/pair', { method: 'POST', body: pair.code, headers: own });
   const cookie = paired.headers['set-cookie'][0];
   assert.match(cookie, /Secure; HttpOnly; SameSite=Strict/);
   const list = await call('/api/sessions', { headers: { cookie: cookie.split(';')[0] } });
@@ -196,9 +204,8 @@ test('a session is addressed by name only when the name is its own', t => {
   const dir = tmp();
   t.after(() => fs.rmSync(dir, { recursive: true }));
   fs.writeFileSync(path.join(dir, '7.sock'), '');
-  const [a, b, c, d] = [[1, 'solo'], [7, 'twin'], [8, 'twin'], [9, undefined]].map(([pid, name]) => ({ local: { pid, name } }));
-  const list = [a, b, c, d];
-  assert.deepEqual(list.map(s => addressOf(s, list, dir)), ['solo', `uds:${path.join(dir, '7.sock')}`, undefined, undefined]);
+  const list = [[1, 'solo'], [7, 'twin'], [8, 'twin'], [9, undefined], [10, 'uds:/tmp/other'], [11, '*'], [12, 'Fix this: now']].map(([pid, name]) => ({ local: { pid, name } }));
+  assert.deepEqual(list.map(s => addressOf(s, list, dir)), ['solo', `uds:${path.join(dir, '7.sock')}`, undefined, undefined, undefined, undefined, 'Fix this: now']);
 });
 
 test('a send counts only if the exact text went to the exact session', () => {
@@ -213,6 +220,15 @@ test('a send counts only if the exact text went to the exact session', () => {
   assert.throws(() => relayResult(run({ to: 'x [ab12]', message: 'selam' }), 'x', 'selam'), /değiştirdi/);
   assert.throws(() => relayResult(run({ to: 'x', message: 'selam' }, '{"success":false,"message":"no"}'), 'x', 'selam'), /iletmedi/);
   assert.throws(() => relayResult(run({ to: 'x', message: 'selam' }, 'denied', true), 'x', 'selam'), /iletmedi: denied/);
+  // a wrong send is not forgiven by a right one after it
+  const wrongThenRight = `${run({ to: 'y', message: 'selam' })}\n${run({ to: 'x', message: 'selam' }).replace(/"t"/g, '"u"')}`;
+  assert.throws(() => relayResult(wrongThenRight, 'x', 'selam'), /değiştirdi/);
+  // and where the guard cannot be relied on, sending is not offered at all
+  assert.equal(whyNoSending('2.1.295 (Claude Code)', {}), undefined);
+  assert.equal(whyNoSending('3.0.0', undefined), undefined);
+  assert.match(whyNoSending('2.1.294', {}), /2\.1\.295/);
+  assert.match(whyNoSending('1.9.999', {}), /2\.1\.295/);
+  assert.match(whyNoSending('2.1.309', { disableAllHooks: true }), /disableAllHooks/);
   assert.throws(() => relayResult(JSON.stringify({ type: 'result', result: 'done' }), 'x', 'selam'), /iletmedi: done/);
 });
 

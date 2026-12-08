@@ -132,10 +132,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case "qr": // also after an address change: the phone must scan again
                 failed = false
                 let first = event["first"] as? Bool ?? false
+                let print = (event["fingerprint"] as? String).map { "\nSertifika parmak izi (telefondakiyle aynı olmalı):\n\($0)" } ?? ""
                 state.title = "Telefon bekleniyor"
-                show(first ? "Telefon kamerasıyla okut: önce sertifika sayfası açılır" : "Telefon kamerasıyla okut",
+                show(first ? "Okut, sertifikayı kur, açılan sayfada kodu yaz" : "Telefon kamerasıyla okut",
                      code: event["link"] as? String,
-                     below: "\(event["address"] as? String ?? "")\nKod: \(event["code"] as? String ?? "")")
+                     below: "\(event["address"] as? String ?? "")\nKod: \(event["code"] as? String ?? "")\(print)")
                 showWindow()
             case "paired":
                 state.title = "Telefon bağlı ✓"
@@ -147,6 +148,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 sending = event["on"] as? Bool ?? false
                 sendBox.state = sending ? .on : .off
                 sendItem.state = sending ? .on : .off
+                if let why = event["why"] as? String {
+                    show(why)
+                    showWindow()
+                }
             case "expired":
                 state.title = "Karekodun süresi doldu"
                 show("\(text) \"Yeni karekod\"a bas.")

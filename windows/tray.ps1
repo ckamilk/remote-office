@@ -133,9 +133,11 @@ function Receive($line) {
     switch ($message.type) {
         'qr' { # also after an address change: the phone must scan again
             $script:failed = $false
-            $title = if ($message.first) { 'Telefon kamerasıyla okut: önce sertifika sayfası açılır' } else { 'Telefon kamerasıyla okut' }
+            $title = if ($message.first) { 'Okut, sertifikayı kur, açılan sayfada kodu yaz' } else { 'Telefon kamerasıyla okut' }
             $state.Text = 'Telefon bekleniyor'
-            Set-View $title (New-CodeImage $message.rows) ("{0}`nKod: {1}" -f $message.address, $message.code)
+            $below = "{0}`nKod: {1}" -f $message.address, $message.code
+            if ($message.fingerprint) { $below += "`nSertifika parmak izi (telefondakiyle aynı olmalı):`n$($message.fingerprint)" }
+            Set-View $title (New-CodeImage $message.rows) $below
             Open-Window
         }
         'paired' {
@@ -147,6 +149,7 @@ function Receive($line) {
             $script:sending = [bool]$message.on
             $sendBox.Checked = $script:sending
             $sendItem.Checked = $script:sending
+            if ($message.why) { Set-View $message.why $null ''; Open-Window }
         }
         'expired' {
             $state.Text = 'Karekodun süresi doldu'

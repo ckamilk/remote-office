@@ -15,7 +15,7 @@ Read your Claude Code sessions on your phone and send them messages, **over your
 
 **Requirements:** Node 18+, Claude Code **2.1.295 or later**, and a phone on the same network (its own hotspot works). The phone needs no app: it opens a web page. **The interface is in Turkish.**
 
-**How far it is tested:** daily use only on one Mac (macOS 27) with an Android phone. Windows and Linux are covered by automated tests but **have not been tried on a real computer**; iPhone has not been tried.
+**How far it is tested:** daily use only on one Mac (macOS 27) with an Android phone. The code Windows and Linux share with it has automated tests, but the Windows tray and the Linux panel **have not been tried on a real computer**; iPhone has not been tried.
 
 ```bash
 git clone https://github.com/ckamilk/remote-office.git
@@ -30,7 +30,7 @@ cd remote-office
 
 On Windows use `git clone`; if you download a ZIP instead, unblock the two `.ps1` files (Properties > Unblock) or nothing will start.
 
-Then scan the QR code with the phone. The first time, the phone installs a certificate (once). To stop, choose "Çık" in the icon's menu (Linux: press `q`).
+Then scan the QR code with the phone. The first time, the phone installs a certificate (once): compare its SHA-256 fingerprint with the one on the computer's screen, then type the 8-digit code on the phone. To stop, choose "Çık" in the icon's menu (Linux: press `q`).
 
 **Read before using:** the phone installs a root certificate whose private key is deleted right away; the key that stays on the computer can only certify private network addresses. Anyone holding your unlocked phone while messaging is on can give work to your sessions. It relies on `claude agents --json` and on the undocumented transcript files, so a Claude Code update can break it. Details (in Turkish): [SECURITY.md](SECURITY.md).
 
@@ -53,7 +53,7 @@ Günlük kullanım yalnız bir Mac ve Android telefonda denendi. **Windows ve Li
 
 ### Kullan
 1. Açılış kilidini geç (Touch ID, Windows Hello ya da parola).
-2. Telefon kamerasıyla karekodu okut. İlk seferde sertifika sayfası açılır: sertifikayı indirip kur (**bir kez**), sonra "Remote Office'i aç".
+2. Telefon kamerasıyla karekodu okut. İlk seferde sertifika sayfası açılır (**bir kez**): sertifikayı indirip kur, parmak izini bilgisayardakiyle karşılaştır, "Remote Office'i aç" deyip bilgisayardaki 8 haneli kodu yaz.
 3. Bağlanınca pencere kapanır; uygulama menü çubuğunda (Windows'ta saatin yanında) durur.
 4. Mesaj yazacaksan o simgeden **"Telefondan mesaj gönderme"**yi aç. Sen kapatana kadar açık kalır.
 5. Bitince simgeden **"Çık"**.
