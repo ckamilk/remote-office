@@ -144,7 +144,7 @@ async function refresh() {
     }
     $('note').textContent = paired ? `Güncellendi ${new Date().toLocaleTimeString('tr')}` : '';
   } catch {
-    $('note').textContent = 'Bilgisayara ulaşılamıyor. Remote Office açık mı? Ağ değiştiyse bilgisayardaki karekodu yeniden okut.'; // it goes on trying
+    $('note').textContent = 'Bilgisayara ulaşılamıyor. Remote Office açık mı? Telefon aynı ağda mı? Gerekirse bilgisayardaki karekodu yeniden okut.'; // it goes on trying
   }
   loading = false;
   if (again) { again = false; refresh(); }

@@ -70,7 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let menu = NSMenu()
         let quit = NSMenuItem(title: "Remote Office'ten Çık", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         for entry in [state, .separator(), sendItem, self.entry("Karekodu göster", #selector(newCode)),
-                      self.entry("Telefon ilk kez bağlanıyor", #selector(firstCode)), .separator(), quit] {
+                      self.entry("Telefon ilk kez bağlanıyor", #selector(firstCode)),
+                      self.entry("Telefonları unut", #selector(forgetPhones)), .separator(), quit] {
             menu.addItem(entry)
         }
         item.menu = menu
@@ -128,22 +129,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             buffer.removeSubrange(buffer.startIndex...end)
             guard let event = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { continue }
             let text = event["text"] as? String ?? ""
+            let other = (event["other"] as? String).map { "\nAçılmazsa: \($0)" } ?? ""
+            let warning = (event["warning"] as? String).map { "\n\($0)" } ?? ""
             switch event["type"] as? String {
-            case "qr": // also after an address change: the phone must scan again
+            case "qr": // a new phone, or one that was never told this address
                 failed = false
                 let first = event["first"] as? Bool ?? false
                 let print = (event["fingerprint"] as? String).map { "\nSertifika parmak izi (telefondakiyle aynı olmalı):\n\($0)" } ?? ""
                 state.title = "Telefon bekleniyor"
-                show(first ? "Okut, sertifikayı kur, açılan sayfada kodu yaz" : "Telefon kamerasıyla okut",
+                show(first ? "Okut, sertifikayı kur; kodu yalnız https:// sayfasına yaz" : "Telefon kamerasıyla okut",
                      code: event["link"] as? String,
-                     below: "\(event["address"] as? String ?? "")\nKod: \(event["code"] as? String ?? "")\(print)")
+                     below: "\(event["address"] as? String ?? "")\nKod: \(event["code"] as? String ?? "")\(other)\(print)\(warning)")
                 showWindow()
+            case "ready": // a remembered phone needs no QR code
+                failed = false
+                state.title = "Hazır ✓"
+                show("Hazır ✓ Kayıtlı telefon bağlanabilir. Menü çubuğundayım.", below: "\(event["address"] as? String ?? "")\(other)")
+                hideSoon()
             case "paired":
                 state.title = "Telefon bağlı ✓"
                 show("Telefon bağlandı ✓ Menü çubuğundayım.")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                    if self.state.title == "Telefon bağlı ✓" { self.hideWindow() }
-                }
+                hideSoon()
             case "send":
                 sending = event["on"] as? Bool ?? false
                 sendBox.state = sending ? .on : .off
@@ -160,6 +166,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 trouble(text)
             default: break
             }
+        }
+    }
+
+    // unless something else has happened meanwhile
+    func hideSoon() {
+        let was = state.title
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            if self.state.title == was { self.hideWindow() }
         }
     }
 
@@ -191,6 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc func newCode() { tell("qr"); showWindow() }
     @objc func firstCode() { tell("first"); showWindow() }
+    @objc func forgetPhones() { tell("forget"); showWindow() }
     @objc func toggleSend() { tell(sending ? "send off" : "send on") } // the server answers with the new state
 
     // opening the app again while it sits in the menu bar

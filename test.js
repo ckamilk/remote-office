@@ -1,8 +1,8 @@
 // node --test
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
-const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), crypto = require('crypto'), tls = require('tls');
-const { lanAddress, ensureCA, serverCert, toView, pairing, deviceStore, createHandler, parseMessages, transcriptStore, addressOf, relayResult, relayer, findOpenssl, claudeCommand, qrRows, qrText, whyNoSending } = require('./server');
+const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), crypto = require('crypto'), tls = require('tls'), net = require('net');
+const { localName, lanAddress, ensureCA, serverCert, toView, pairing, deviceStore, createHandler, parseMessages, transcriptStore, addressOf, relayResult, relayer, findOpenssl, claudeCommand, qrRows, qrText, whyNoSending } = require('./server');
 const { spawn, execFileSync } = require('child_process');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ro-'));
@@ -85,6 +85,52 @@ test('one root on the phone, and the key kept on the Mac can only vouch for priv
   }
 });
 
+test('with a name, the certificate holds for it and the address, and for no other name', t => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const f = n => path.join(dir, n);
+  const ssl = args => execFileSync(findOpenssl(), args, { stdio: 'pipe' });
+  const verify = leaf => ssl(['verify', '-CAfile', f('ca.crt'), '-untrusted', f('issuer.crt'), leaf]);
+  ensureCA(dir); // a root from before names is replaced, once
+  assert.equal(ensureCA(dir, 'box.local'), true);
+  assert.equal(ensureCA(dir, 'box.local'), false);
+  assert.equal(ensureCA(dir, 'renamed.local'), false); // kept: the phone trusts it, the address still works
+  serverCert(dir, '10.1.2.3'); // an address-only certificate does not fit once there is a name
+  const cert = new crypto.X509Certificate(serverCert(dir, '10.1.2.3', 'box.local').cert);
+  assert.ok(cert.checkHost('box.local') && cert.checkIP('10.1.2.3'));
+  verify(f('server.crt'));
+  for (const san of ['DNS:other.local', 'DNS:example.com']) {
+    fs.writeFileSync(f('x.ext'), `subjectAltName=${san}\nextendedKeyUsage=serverAuth\n`);
+    ssl(['req', '-new', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-subj', '/CN=Remote Office server', '-keyout', f('x.key'), '-out', f('x.csr')]);
+    ssl(['x509', '-req', '-in', f('x.csr'), '-CA', f('issuer.crt'), '-CAkey', f('issuer.key'), '-set_serial', '9', '-extfile', f('x.ext'), '-out', f('x.crt')]);
+    assert.throws(() => verify(f('x.crt')), e => /permitted (sub)?tree|subtree/i.test(`${e.stdout}${e.stderr}`), san);
+  }
+});
+
+test('the name is used only on macOS, and only when it is a plain one', () => {
+  assert.equal(localName('darwin', () => 'My-Box\n'), 'my-box.local');
+  assert.equal(localName('darwin', () => 'a\nsubjectAltName=DNS:x'), '');
+  assert.equal(localName('darwin', () => { throw new Error('no'); }), '');
+  assert.equal(localName('linux', () => 'box'), '');
+});
+
+test('paired phones are remembered, for a while, until forgotten', t => {
+  const dir = tmp(), file = path.join(dir, 'devices.json');
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  let now = 0;
+  const token = deviceStore(file, () => now).add();
+  assert.ok(!fs.readFileSync(file, 'utf8').includes(token));
+  assert.ok(deviceStore(file, () => now).has(token)); // after a restart
+  now = 91 * 86400000;
+  assert.equal(deviceStore(file, () => now).size(), 0);
+  now = 0;
+  const store = deviceStore(file, () => now);
+  store.forget();
+  assert.ok(!store.has(token) && !deviceStore(file, () => now).has(token));
+  fs.writeFileSync(file, 'null');
+  assert.equal(deviceStore(file).size(), 0);
+});
+
 test('a client that trusts only the root completes a real TLS handshake', async t => {
   const dir = tmp(), ip = '192.168.1.5';
   ensureCA(dir);
@@ -133,7 +179,7 @@ test('sessions are only readable by a paired phone, on the expected host', async
   const sent = [];
   let allowed = false, deliver = async (to, text) => { sent.push([to, text]); };
   const server = http.createServer(createHandler({
-    host: 'box:1', devices, pair, log: () => {}, getSessions: async () => [{ id: 'a', name: 'fake', status: 'idle', local: { pid: 42, name: 'fake' } }],
+    host: ['box:1', 'box.local:1'], devices, pair, log: () => {}, getSessions: async () => [{ id: 'a', name: 'fake', status: 'idle', local: { pid: 42, name: 'fake' } }],
     transcript: () => ({ v: '7', at: 5, messages: [{ who: 'claude', text: 'hello\n  there' }] }),
     send: { allowed: () => allowed, deliver: (to, text) => deliver(to, text) },
   }));
@@ -153,6 +199,8 @@ test('sessions are only readable by a paired phone, on the expected host', async
 
   assert.equal((await call('/', { headers: { host: 'evil.example' } })).status, 421);
   assert.equal((await call('/')).status, 200);
+  assert.equal((await call('/', { headers: { host: 'Box.Local:1' } })).status, 200); // the name, however written
+  assert.equal((await call('/', { headers: { host: 'other.local:1' } })).status, 421);
   assert.equal((await call('/../server.js')).status, 404);
   assert.equal((await call('//')).status, 400); // used to throw and take the server down
   assert.equal((await call('//a:99999')).status, 400);
@@ -183,6 +231,7 @@ test('sessions are only readable by a paired phone, on the expected host', async
   assert.equal((await post(message, { origin: 'https://box:1' })).status, 401);
   assert.equal((await post(message, auth.headers)).status, 403);
   assert.equal((await post(message, { ...auth.headers, origin: 'https://evil.example' })).status, 403);
+  assert.equal((await post(message, { ...auth.headers, host: 'box.local:1', origin: 'https://box:1' })).status, 403); // the page it came from
   assert.equal((await post({ id: 'a', text: '   ' })).status, 400);
   assert.equal((await post({ id: 'a', text: 'x'.repeat(4001) })).status, 400);
   assert.equal((await post({ id: 'other', text: 'x' })).status, 404);
@@ -204,8 +253,8 @@ test('a session is addressed by name only when the name is its own', t => {
   const dir = tmp();
   t.after(() => fs.rmSync(dir, { recursive: true }));
   fs.writeFileSync(path.join(dir, '7.sock'), '');
-  const list = [[1, 'solo'], [7, 'twin'], [8, 'twin'], [9, undefined], [10, 'uds:/tmp/other'], [11, '*'], [12, 'Fix this: now']].map(([pid, name]) => ({ local: { pid, name } }));
-  assert.deepEqual(list.map(s => addressOf(s, list, dir)), ['solo', `uds:${path.join(dir, '7.sock')}`, undefined, undefined, undefined, undefined, 'Fix this: now']);
+  const list = [[1, 'solo'], [7, 'twin'], [8, 'twin'], [9, undefined], [10, 'uds:/tmp/other'], [11, '*'], [12, 'Fix this: now'], [13, 'Fix: login'], [14, ' local-x:y']].map(([pid, name]) => ({ local: { pid, name } }));
+  assert.deepEqual(list.map(s => addressOf(s, list, dir)), ['solo', `uds:${path.join(dir, '7.sock')}`, undefined, undefined, undefined, undefined, 'Fix this: now', 'Fix: login', undefined]);
 });
 
 test('a send counts only if the exact text went to the exact session', () => {
@@ -226,6 +275,7 @@ test('a send counts only if the exact text went to the exact session', () => {
   // and where the guard cannot be relied on, sending is not offered at all
   assert.equal(whyNoSending('2.1.295 (Claude Code)', {}), undefined);
   assert.equal(whyNoSending('3.0.0', undefined), undefined);
+  assert.match(whyNoSending('', {}), /okunamadı/);
   assert.match(whyNoSending('2.1.294', {}), /2\.1\.295/);
   assert.match(whyNoSending('1.9.999', {}), /2\.1\.295/);
   assert.match(whyNoSending('2.1.309', { disableAllHooks: true }), /disableAllHooks/);
@@ -267,8 +317,12 @@ process.stdin.once('data', () => {
 test('message permission survives a restart, and closing stdin stops the server', async t => {
   const home = tmp();
   t.after(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 }));
-  // a bare PATH: `claude` must not be found, so no helper is really started
-  const system = process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32') : '/usr/bin:/bin';
+  // a bare PATH with a stand-in that only tells a version, so no real helper is ever started
+  const bin = path.join(home, 'bin'), win = process.platform === 'win32';
+  fs.mkdirSync(bin);
+  if (win) fs.copyFileSync(process.execPath, path.join(bin, 'claude.exe')); // node's own version passes
+  else fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho 2.1.300\n', { mode: 0o755 });
+  const system = [bin, win ? path.join(process.env.SystemRoot, 'System32') : '/usr/bin:/bin'].join(path.delimiter);
   const env = { ...process.env, HOME: home, USERPROFILE: home, PATH: system, Path: system, REMOTE_OFFICE_PORT: String(20000 + crypto.randomInt(20000)) };
   const run = async commands => {
     const server = spawn(process.execPath, [path.join(__dirname, 'server.js'), 'app'], { env });
@@ -285,6 +339,61 @@ test('message permission survives a restart, and closing stdin stops the server'
   assert.deepEqual(await run(['send on']), [false, true]);
   assert.deepEqual(await run(['send off']), [true, false]);
   assert.deepEqual(await run([]), [false]);
+});
+
+test('a paired phone stays paired across a restart, until forgotten', { skip: !lanAddress() }, async t => {
+  const home = tmp(), ip = lanAddress(), port = 20000 + crypto.randomInt(20000);
+  t.after(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 }));
+  const system = process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32') : '/usr/bin:/bin';
+  const env = { ...process.env, HOME: home, USERPROFILE: home, PATH: system, Path: system, REMOTE_OFFICE_PORT: String(port) };
+  const start = () => {
+    const server = spawn(process.execPath, [path.join(__dirname, 'server.js'), 'app'], { env });
+    const events = [];
+    require('readline').createInterface({ input: server.stdout }).on('line', line => events.push(JSON.parse(line)));
+    return {
+      server,
+      async next(...types) {
+        for (;;) {
+          const i = events.findIndex(e => types.includes(e.type));
+          if (i >= 0) return events.splice(0, i + 1).pop();
+          await new Promise(ok => setTimeout(ok, 20));
+        }
+      },
+      stop: () => new Promise(ok => { server.on('exit', ok); server.stdin.end(); }),
+    };
+  };
+  // as the phone does: trusting the root only, and checking the name or address it asked for
+  const call = (host, url, { method = 'GET', headers = {}, body } = {}) => new Promise((ok, fail) => {
+    const req = require('https').request({
+      host: ip, port, path: url, method, agent: false, ca: fs.readFileSync(path.join(home, '.remote-office', 'ca.crt')),
+      servername: net.isIP(host) ? '' : host, checkServerIdentity: (_, cert) => tls.checkServerIdentity(host, cert),
+      headers: { host: `${host}:${port}`, origin: `https://${host}:${port}`, ...headers },
+    }, res => { res.resume(); ok(res); });
+    req.on('error', fail);
+    req.end(body);
+  });
+
+  let run = start();
+  t.after(() => run.server.kill()); // a failed step must not leave a server holding the test open
+  // a new phone is sent to the setup page first; the code works on the app's own address
+  const offer = await run.next('qr');
+  assert.equal(offer.first, true);
+  const name = localName() || ip;
+  const paired = await call(name, '/api/pair', { method: 'POST', body: offer.code });
+  assert.equal(paired.statusCode, 200);
+  const cookie = paired.headers['set-cookie'][0].split(';')[0];
+  await run.stop();
+
+  run = start();
+  const again = await run.next('qr', 'ready');
+  assert.equal(again.type, process.platform === 'darwin' ? 'ready' : 'qr'); // no QR code where the name stays
+  // 502: past the lock, then `claude` is not there in this test. 401 would be a stranger.
+  assert.equal((await call(name, '/api/sessions', { headers: { cookie } })).statusCode, 502);
+  assert.equal((await call(ip, '/api/sessions', { headers: { cookie } })).statusCode, 502);
+  run.server.stdin.write('forget\n');
+  await run.next('qr');
+  assert.equal((await call(name, '/api/sessions', { headers: { cookie } })).statusCode, 401);
+  await run.stop();
 });
 
 test('only what the person and Claude said is shown', t => {

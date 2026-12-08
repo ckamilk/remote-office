@@ -74,6 +74,7 @@ $state.Enabled = $false
 $sendItem = $menu.Items.Add('Telefondan mesaj gönderme')
 $codeItem = $menu.Items.Add('Karekodu göster')
 $firstItem = $menu.Items.Add('Telefon ilk kez bağlanıyor')
+$forgetItem = $menu.Items.Add('Telefonları unut')
 [void]$menu.Items.Add('-')
 $quitItem = $menu.Items.Add("Remote Office'ten Çık")
 $tray.ContextMenuStrip = $menu
@@ -133,7 +134,7 @@ function Receive($line) {
     switch ($message.type) {
         'qr' { # also after an address change: the phone must scan again
             $script:failed = $false
-            $title = if ($message.first) { 'Okut, sertifikayı kur, açılan sayfada kodu yaz' } else { 'Telefon kamerasıyla okut' }
+            $title = if ($message.first) { 'Okut, sertifikayı kur; kodu yalnız https:// sayfasına yaz' } else { 'Telefon kamerasıyla okut' }
             $state.Text = 'Telefon bekleniyor'
             $below = "{0}`nKod: {1}" -f $message.address, $message.code
             if ($message.fingerprint) { $below += "`nSertifika parmak izi (telefondakiyle aynı olmalı):`n$($message.fingerprint)" }
@@ -176,6 +177,7 @@ $again.add_Click({ Tell 'qr' })
 $codeItem.add_Click({ Tell 'qr'; Open-Window })
 $firstButton.add_Click({ Tell 'first' })
 $firstItem.add_Click({ Tell 'first'; Open-Window })
+$forgetItem.add_Click({ Tell 'forget'; Open-Window })
 $quitItem.add_Click({ Stop-All; [System.Windows.Forms.Application]::Exit() })
 # closing the window only hides it; "Çık" in the icon's menu stops everything
 $form.add_FormClosing({ param($sender, $closing) if (-not $script:quitting -and $closing.CloseReason -eq 'UserClosing') { $closing.Cancel = $true; $form.Hide() } })

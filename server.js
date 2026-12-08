@@ -10,7 +10,7 @@ const { spawn, spawnSync, execFile, execFileSync } = require('child_process');
 const QRCode = require('./vendor/qrcode'), QRErrorCorrectLevel = require('./vendor/qrcode/QRErrorCorrectLevel');
 
 // the override is for the tests, which must not collide with a running app
-const PORT = Number(process.env.REMOTE_OFFICE_PORT) || 8443, SETUP_PORT = 8080, CODE_MINUTES = 10, CODE_TRIES = 5;
+const PORT = Number(process.env.REMOTE_OFFICE_PORT) || 8443, SETUP_PORT = 8080, CODE_MINUTES = 10, CODE_TRIES = 5, KEEP_DAYS = 90;
 
 const isPrivate = ip => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
 
@@ -18,7 +18,7 @@ const isPrivate = ip => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
 const VIRTUAL = /^(utun|tun|tap|ppp|bridge|br-|virbr|vmnet|vboxnet|awdl|llw|docker|veth|wg|zt|tailscale|nordlynx|proton|ipsec|cloudflarewarp)|vEthernet|VirtualBox|VMware|Hyper-V|WSL|Tailscale|ZeroTier|WireGuard|VPN|TAP-|Loopback/i;
 const rank = name => [/^en0$/, /^(wi-?fi|wl)/i, /^(ethernet|eth|en)/i].findIndex(r => r.test(name)) >>> 0; // -1 sorts last
 
-// Only ever a private LAN address: never every interface, never a public or VPN one.
+// Only ever a private LAN address: never every interface or a public one, and known VPN adapters are skipped.
 function lanAddress(nets = os.networkInterfaces()) {
   const names = Object.keys(nets).filter(n => !VIRTUAL.test(n)).sort((a, b) => rank(a) - rank(b));
   for (const n of names)
@@ -41,22 +41,34 @@ function claudeCommand(platform = process.platform, env = process.env) {
     .find(f => fs.existsSync(f)) || 'claude';
 }
 
+// The computer's name on the local network, which stays when the address changes. macOS only: whether Windows
+// and Linux answer to theirs is untested, so they keep the address.
+function localName(platform = process.platform, ask = () => String(execFileSync('/usr/sbin/scutil', ['--get', 'LocalHostName']))) {
+  if (platform !== 'darwin') return '';
+  let name = '';
+  try { name = ask().trim().toLowerCase(); } catch {}
+  return /^[a-z0-9-]{1,63}$/.test(name) ? `${name}.local` : ''; // it goes into an openssl config file
+}
+
 const OPENSSL = findOpenssl();
 const openssl = args => execFileSync(OPENSSL, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
 // named_curve: LibreSSL otherwise writes out the curve's numbers, which TLS clients reject.
 const EC = ['-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-pkeyopt', 'ec_param_enc:named_curve', '-nodes'];
 
-// No web or mail name at all (`.invalid` never exists), and only private IPv4 addresses.
+// No web or mail name (`.invalid` never exists), only private IPv4 addresses, and the computer's own `.local` name.
 const LIMITS = ['DNS:remote-office.invalid', 'email:remote-office.invalid', 'URI:remote-office.invalid',
   'IP:10.0.0.0/255.0.0.0', 'IP:172.16.0.0/255.240.0.0', 'IP:192.168.0.0/255.255.0.0'].map(n => `permitted;${n}`).join(',');
 
 // The phone trusts one root, once. The root signs a single issuer and its key is deleted. The issuer stays on
 // the Mac, to certify each new address, and may only vouch for private addresses. The limit sits on the issuer
 // rather than the root because every verifier enforces it there. Returns true if the phone needs the new root.
-function ensureCA(dir) {
+// A root made without a name is replaced once; one made for another name is kept (the address is used then).
+function ensureCA(dir, name = '') {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const f = n => path.join(dir, n);
-  if (['ca.crt', 'issuer.crt', 'issuer.key'].every(n => fs.existsSync(f(n)))) return false;
+  const limits = name ? `${LIMITS},permitted;DNS:${name}` : LIMITS;
+  if (['ca.crt', 'issuer.crt', 'issuer.key'].every(n => fs.existsSync(f(n))) && (!name || caName(dir))) return false;
+  fs.rmSync(f('ca.name'), { force: true });
   fs.writeFileSync(f('ca.cnf'), `[req]
 distinguished_name=dn
 prompt=no
@@ -66,13 +78,14 @@ CN=Remote Office ${os.hostname().replace(/[^\w-]/g, '').slice(0, 20)}
 basicConstraints=critical,CA:TRUE,pathlen:1
 keyUsage=critical,keyCertSign
 subjectKeyIdentifier=hash
-nameConstraints=critical,${LIMITS}
+nameConstraints=critical,${limits}
 [issuer]
 basicConstraints=critical,CA:TRUE,pathlen:0
 keyUsage=critical,keyCertSign
+extendedKeyUsage=serverAuth
 subjectKeyIdentifier=hash
 authorityKeyIdentifier=keyid
-nameConstraints=critical,${LIMITS}
+nameConstraints=critical,${limits}
 `);
   try {
     openssl(['req', '-x509', '-sha256', ...EC, '-days', '1825', '-config', f('ca.cnf'), '-extensions', 'ca', '-keyout', f('ca.key'), '-out', f('ca.crt')]);
@@ -80,26 +93,32 @@ nameConstraints=critical,${LIMITS}
     openssl(['x509', '-req', '-sha256', '-days', '1825', '-in', f('issuer.csr'), '-CA', f('ca.crt'), '-CAkey', f('ca.key'), '-set_serial', '2',
       '-extfile', f('ca.cnf'), '-extensions', 'issuer', '-out', f('issuer.crt')]);
     fs.chmodSync(f('issuer.key'), 0o600);
+    if (name) fs.writeFileSync(f('ca.name'), name);
   } finally {
     for (const n of ['ca.key', 'ca.cnf', 'issuer.csr']) fs.rmSync(f(n), { force: true });
   }
   return true;
 }
 
-// The TLS key and chain for this address, made again when the address changes or the certificate nears its end.
-function serverCert(dir, ip) {
+// The name the root on the phone may vouch for, if any.
+function caName(dir) {
+  try { return fs.readFileSync(path.join(dir, 'ca.name'), 'utf8'); } catch { return ''; }
+}
+
+// The TLS key and chain for this address (and name), made again when they change or the certificate nears its end.
+function serverCert(dir, ip, name = '') {
   const f = n => path.join(dir, n);
   const issuer = new crypto.X509Certificate(fs.readFileSync(f('issuer.crt')));
   let fits = false;
   try {
     const cert = new crypto.X509Certificate(fs.readFileSync(f('server.crt')));
-    fits = cert.checkIP(ip) && cert.verify(issuer.publicKey) && Date.parse(cert.validTo) > Date.now() + 30 * 86400000;
+    fits = cert.checkIP(ip) && (!name || cert.checkHost(name, { subject: 'never' })) && cert.verify(issuer.publicKey) && Date.parse(cert.validTo) > Date.now() + 30 * 86400000;
   } catch {}
   if (!fits) {
     fs.writeFileSync(f('leaf.ext'), `basicConstraints=CA:FALSE
 keyUsage=critical,digitalSignature
 extendedKeyUsage=serverAuth
-subjectAltName=IP:${ip}
+subjectAltName=${name ? `DNS:${name},` : ''}IP:${ip}
 authorityKeyIdentifier=keyid
 `);
     try {
@@ -117,7 +136,7 @@ authorityKeyIdentifier=keyid
 // Plain HTTP, only while a phone is being added, to hand over the public root certificate. Anyone able to
 // tamper with the network could change this page, so no pairing code goes through it (it is typed on the HTTPS
 // page), and the computer's screen shows the certificate's fingerprint to compare with the phone's.
-function setupServer(dir, url) {
+function setupServer(dir, url, other) {
   return http.createServer((req, res) => {
     if (req.url === '/ca.crt') {
       res.writeHead(200, { 'content-type': 'application/x-x509-ca-cert', 'content-disposition': 'attachment; filename="remote-office.crt"' });
@@ -130,7 +149,8 @@ function setupServer(dir, url) {
 <p>1. <a href="/ca.crt">Sertifikayı indir</a></p>
 <p>2. <b>Android:</b> Ayarlar'da "CA sertifikası" diye ara, indirilen remote-office.crt dosyasını kur.<br><b>iPhone:</b> Profili yükle, sonra Genel → Hakkında → Sertifika Güven Ayarları'ndan aç.</p>
 <p>3. <b>Kontrol et:</b> telefonda sertifikanın ayrıntılarındaki SHA-256 parmak izi, bilgisayar ekranındakiyle aynı olmalı.<br>Android: Ayarlar → "Güvenilen kimlik bilgileri" → Kullanıcı → Remote Office. Farklıysa sertifikayı sil ve devam etme.</p>
-<p>4. Bu sayfaya dön, <a href="${url}/">Remote Office'i aç</a> ve bilgisayardaki 8 haneli kodu yaz.</p>`);
+<p>4. Bu sayfaya dön, <a href="${url}/">Remote Office'i aç</a> ve bilgisayardaki 8 haneli kodu yaz.<br><b>Kodu yalnız adresi https:// ile başlayan sayfaya yaz.</b> Bu sayfa kodu istemez.</p>
+${other ? `<p>Sayfa bulunamazsa <a href="${other}/">bu adresi dene</a> (ağ değişince bu adres de değişir).</p>` : ''}`);
   });
 }
 
@@ -268,15 +288,23 @@ function pairing(now = Date.now) {
 }
 
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
-// Phones are remembered only while this run lasts: closing the app forgets them all.
-function deviceStore() {
-  const hashes = new Set();
+// Paired phones are remembered across restarts for KEEP_DAYS, or until "forget". Only hashes are stored.
+function deviceStore(file, now = Date.now) {
+  let phones = new Map();
+  try { phones = new Map(Object.entries(JSON.parse(fs.readFileSync(file, 'utf8'))).filter(([, until]) => until > now())); } catch {}
+  const save = () => { if (file) fs.writeFileSync(file, JSON.stringify(Object.fromEntries(phones)), { mode: 0o600 }); };
   return {
-    has: token => hashes.has(sha(token)),
+    has: token => phones.get(sha(token)) > now(),
+    size: () => phones.size,
     add() {
       const token = crypto.randomBytes(32).toString('base64url');
-      hashes.add(sha(token));
+      phones.set(sha(token), now() + KEEP_DAYS * 86400000);
+      save();
       return token;
+    },
+    forget() {
+      phones.clear();
+      save();
     },
   };
 }
@@ -284,10 +312,10 @@ function deviceStore() {
 // How SendMessage reaches a session: by name if no other open session has it, else by its local socket.
 function addressOf(session, list, sockets = '/tmp/cc-socks') {
   const { pid, name } = session.local;
-  // a name such as `uds:…`, `bridge:…` or `*` would be taken as an address of its own
-  if (name && !/^[a-z]+:|^\*$/i.test(name) && list.filter(s => s.local.name === name).length === 1) return name;
+  // a name such as `uds:…`, `bridge:…` or `*` would be taken as an address of its own (`Fix: x` would not)
+  if (name && !/^\s*[a-z][\w-]*:(?!\s)|^\s*\*\s*$/i.test(name) && list.filter(s => s.local.name === name).length === 1) return name;
   const socket = path.join(sockets, `${pid}.sock`);
-  const mine = () => { try { return !process.getuid || fs.statSync(socket).uid === process.getuid(); } catch { return false; } };
+  const mine = () => { try { return !process.getuid || fs.lstatSync(socket).uid === process.getuid(); } catch { return false; } };
   if (pid && mine() && fs.existsSync(socket)) return `uds:${socket}`;
 }
 
@@ -315,7 +343,8 @@ function guard(file) {
 // The guard needs hooks to run and `onFailure` to exist. Where it cannot be relied on, sending stays off.
 function whyNoSending(version, settings) {
   const [a, b, c] = (/(\d+)\.(\d+)\.(\d+)/.exec(version) || []).slice(1).map(Number);
-  if (a !== undefined && (a - 2 || b - 1 || c - 295) < 0) return 'Claude Code 2.1.295 ya da yenisi gerekiyor.';
+  if (a === undefined) return 'Claude Code sürümü okunamadı; mesaj gönderme açılmaz.';
+  if ((a - 2 || b - 1 || c - 295) < 0) return 'Claude Code 2.1.295 ya da yenisi gerekiyor.';
   if (settings?.disableAllHooks) return 'Claude Code ayarlarında "disableAllHooks" açık; gönderim koruması çalışamaz.';
 }
 
@@ -421,7 +450,7 @@ const FILES = {
 
 function createHandler({ host, devices, getSessions, transcript, pair, log, send = { allowed: () => false } }) {
   let delivering = false;
-  const refused = new Set();
+  const refused = new Set(), hosts = [].concat(host); // the name and the address are both this computer
   return (req, res) => {
     const reply = (status, body = '{}', type = 'application/json', extra = {}) => {
       res.writeHead(status, { ...HEADERS, 'content-type': type, ...extra });
@@ -438,7 +467,9 @@ function createHandler({ host, devices, getSessions, transcript, pair, log, send
       req.on('data', d => { body += d; if (body.length > limit) req.destroy(); });
       req.on('end', () => done(body));
     };
-    if (req.headers.host !== host) return reply(421); // stops DNS rebinding
+    const at = String(req.headers.host).toLowerCase();
+    if (!hosts.includes(at)) return reply(421); // stops DNS rebinding
+    const ownPage = () => String(req.headers.origin).toLowerCase() === `https://${at}`;
     if (req.method === 'GET' && Object.hasOwn(FILES, req.url)) {
       const [name, type] = FILES[req.url];
       return reply(200, fs.readFileSync(path.join(__dirname, 'public', name)), type);
@@ -463,8 +494,8 @@ function createHandler({ host, devices, getSessions, transcript, pair, log, send
       }).catch(e => { log(`claude agents failed: ${e.message}`); reply(502); });
     }
     if (req.method === 'POST' && req.url === '/api/pair') {
-      // another website open on the phone must not use up the pairing tries
-      if (req.headers.origin !== `https://${host}`) return reply(403);
+      // a request from another website open on the phone does not count as a pairing try
+      if (!ownPage()) return reply(403);
       return read(100, body => {
         const from = req.socket.remoteAddress;
         if (!pair?.use(body, from)) {
@@ -473,13 +504,13 @@ function createHandler({ host, devices, getSessions, transcript, pair, log, send
         }
         const token = devices.add();
         log(`phone paired: ${req.socket.remoteAddress}`);
-        reply(200, '{}', 'application/json', { 'set-cookie': `ro=${token}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400` });
+        reply(200, '{}', 'application/json', { 'set-cookie': `ro=${token}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=${KEEP_DAYS * 86400}` });
       });
     }
     if (req.method === 'POST' && req.url === '/api/send') {
       if (!known()) return reply(401);
       // unlike pairing, the Origin header is required: nothing but this page may send
-      if (req.headers.origin !== `https://${host}` || !send.allowed()) return reply(403);
+      if (!ownPage() || !send.allowed()) return reply(403);
       return read(20000, async body => {
         let id, text;
         try { ({ id, text } = JSON.parse(body)); } catch {}
@@ -491,7 +522,7 @@ function createHandler({ host, devices, getSessions, transcript, pair, log, send
           const session = list.find(x => x.id && x.id === id);
           if (!session) return reply(404);
           const to = addressOf(session, list);
-          if (!to) return refuse(409, 'Aynı adlı başka oturum var; bilgisayarda birine başka ad ver.');
+          if (!to) return refuse(409, 'Bu oturum adıyla ayırt edilemiyor; bilgisayarda ona başka bir ad ver.');
           await send.deliver(to, text.trim());
           log(`message sent to session ${id} (${text.length} characters)`); // the text itself is not logged
           reply(200);
@@ -538,7 +569,7 @@ function unlockWithSudo() {
   return ok;
 }
 
-const KEYS = '[m] mesaj aç/kapat   [k] yeni karekod   [i] ilk kez bağlanan telefon   [q] çık';
+const KEYS = '[m] mesaj aç/kapat   [k] yeni karekod   [i] ilk kez bağlanan telefon   [u] telefonları unut   [q] çık';
 
 function main([command, argument]) {
   if (command === 'guard') return guard(argument);
@@ -559,23 +590,27 @@ function main([command, argument]) {
   const lock = panel && unlockWithSudo();
   if (panel && !lock) return console.error('Kilit açılmadı.');
   // `rooted`: a phone has connected over HTTPS, so it has the certificate. A new root undoes that.
+  const wanted = localName();
   try {
-    if (ensureCA(dir)) fs.rmSync(f('rooted'), { force: true });
+    if (ensureCA(dir, wanted)) fs.rmSync(f('rooted'), { force: true });
   } catch (e) {
     const text = e.code === 'ENOENT' ? 'openssl bulunamadı. Windows\'ta "Git for Windows" kur.' : `Sertifika üretilemedi: ${e.message.slice(0, 200)}`;
     return emit({ type: 'error', text }, () => process.exit(1));
   }
+  const name = wanted && caName(dir) === wanted ? wanted : '';
+  const warning = wanted && !name ? 'Bilgisayarın adı değişmiş; IP adresiyle çalışıyorum. Yeni sertifika için: node server.js reset' : undefined;
   const log = line => {
     const entry = `${new Date().toISOString()} ${line}`;
     fs.appendFileSync(f('log'), entry + '\n', { mode: 0o600 });
   };
-  const devices = deviceStore();
+  const devices = deviceStore(f('devices.json'));
   const claudeDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
   const transcript = transcriptStore(path.join(claudeDir, 'projects'));
   for (const n of fs.readdirSync(dir)) if (/^message-\w+\.json$/.test(n)) fs.rmSync(f(n), { force: true }); // left by a crash
   // the relay run is a session too: leave it out of the list
   const getSessions = cached(() => readSessions().then(list => list.filter(s => s.folder !== path.basename(dir))), 3000);
-  let current, code, setup, expiry, complained, sending = false;
+  let current, code, setup, expiry, complained, refusal, sending = false;
+  const warnings = () => [warning, refusal].filter(Boolean).join('\n') || undefined; // shown with the QR code or "ready"
 
   const endPairing = () => {
     code = undefined;
@@ -591,7 +626,7 @@ function main([command, argument]) {
     code = pairing();
     const address = first ? `http://${current.ip}:${SETUP_PORT}` : current.url;
     if (first) {
-      setup = setupServer(dir, current.url);
+      setup = setupServer(dir, current.url, current.other);
       setup.on('error', e => {
         log(`setup page: ${e.message}`);
         emit({ type: 'error', text: `İlk kurulum sayfası açılamadı: ${SETUP_PORT} bağlantı noktası kullanılamıyor.` });
@@ -601,7 +636,7 @@ function main([command, argument]) {
     expiry = setTimeout(() => { endPairing(); emit({ type: 'expired', text: 'Karekodun süresi doldu.' }); }, CODE_MINUTES * 60000);
     const link = first ? `${address}/` : `${address}/#k=${code.code}`;
     const fingerprint = first ? new crypto.X509Certificate(fs.readFileSync(f('ca.crt'))).fingerprint256.replace(/((?:..:){8})/g, '$1\n') : undefined;
-    emit({ type: 'qr', address, code: code.code, link, first, fingerprint, rows: qrRows(link) });
+    emit({ type: 'qr', address, code: code.code, link, first, fingerprint, other: first ? undefined : current.other, warning: warnings(), rows: qrRows(link) });
   };
   const pair = {
     use(given, from) {
@@ -617,7 +652,7 @@ function main([command, argument]) {
   const cannotSend = () => {
     if (lock === 'no lock') return 'Bu bilgisayarda açılış kilidi yok; mesaj gönderme açılmaz.';
     let version = '', settings;
-    try { version = String(execFileSync(claudeCommand(), ['--version'], { timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })); } catch {} // no `claude`: nothing can be sent anyway
+    try { version = String(execFileSync(claudeCommand(), ['--version'], { timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })); } catch {}
     try { settings = JSON.parse(fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf8')); } catch {}
     return whyNoSending(version, settings);
   };
@@ -625,16 +660,27 @@ function main([command, argument]) {
   const setSending = on => {
     const why = on ? cannotSend() : undefined;
     sending = on && !why;
-    if (sending) { fs.writeFileSync(f('send-allowed'), ''); relays.on(); } else { relays.off(); }
-    if (!on) fs.rmSync(f('send-allowed'), { force: true });
+    refusal = why;
+    if (sending) { fs.writeFileSync(f('send-allowed'), ''); relays.on(); }
+    else {
+      fs.rmSync(f('send-allowed'), { force: true }); // a refused switch must not turn itself on later
+      relays.off();
+    }
     log(why ? `send refused: ${why}` : on ? 'send on' : 'send off');
     emit({ type: 'send', on: sending, why, text: `Mesaj gönderme: ${sending ? 'AÇIK' : 'kapalı'}${why ? ` (${why})` : ''}` });
   };
 
+  const forget = () => {
+    devices.forget();
+    log('phones forgotten');
+    offer();
+  };
+
   const start = ip => {
-    const host = `${ip}:${PORT}`, url = `https://${host}`;
-    const server = https.createServer(serverCert(dir, ip), createHandler({ host, devices, getSessions, transcript, pair, log, send }));
-    current = { ip, url, server };
+    const hosts = [name, ip].filter(Boolean).map(h => `${h}:${PORT}`);
+    const [url, other] = hosts.map(h => `https://${h}`);
+    const server = https.createServer(serverCert(dir, ip, name), createHandler({ host: hosts, devices, getSessions, transcript, pair, log, send }));
+    current = { ip, url, other, server };
     server.on('error', e => {
       if (e.code === 'EADDRINUSE') return emit({ type: 'error', text: 'Başka bir Remote Office zaten çalışıyor.' }, () => process.exit(1));
       log(`cannot listen on ${url}: ${e.code}`);
@@ -645,7 +691,9 @@ function main([command, argument]) {
     server.listen(PORT, ip, () => {
       current.listening = true;
       log(`listening on ${url}`);
-      offer();
+      // a remembered phone finds the name by itself: no QR code in the person's way
+      if (name && devices.size() && fs.existsSync(f('rooted'))) emit({ type: 'ready', address: url, other, warning: warnings(), text: `Hazır. Kayıtlı telefon bağlanabilir: ${url}` });
+      else offer();
     });
   };
   // Follows the address: a phone hotspot hands out a new one now and then.
@@ -664,6 +712,7 @@ function main([command, argument]) {
         const line = raw.trim(); // also drops the byte order mark Windows may put first
         if (line === 'qr') offer();
         else if (line === 'first') offer(true);
+        else if (line === 'forget') forget();
         else if (line === 'send on' || line === 'send off') setSending(line === 'send on');
       })
       .on('close', () => process.exit()); // the app quit or crashed: nothing keeps running
@@ -675,6 +724,7 @@ function main([command, argument]) {
       if (key.name === 'm') setSending(!sending);
       if (key.name === 'k') offer();
       if (key.name === 'i') offer(true);
+      if (key.name === 'u') forget();
     });
   }
   setSending(fs.existsSync(f('send-allowed')));
@@ -684,4 +734,4 @@ function main([command, argument]) {
 }
 
 if (require.main === module) main(process.argv.slice(2));
-module.exports = { lanAddress, findOpenssl, claudeCommand, ensureCA, serverCert, toView, pairing, deviceStore, createHandler, readSessions, parseMessages, transcriptStore, addressOf, relayResult, relayer, qrRows, qrText, whyNoSending };
+module.exports = { localName, lanAddress, findOpenssl, claudeCommand, ensureCA, serverCert, toView, pairing, deviceStore, createHandler, readSessions, parseMessages, transcriptStore, addressOf, relayResult, relayer, qrRows, qrText, whyNoSending };

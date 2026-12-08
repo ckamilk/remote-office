@@ -30,9 +30,9 @@ cd remote-office
 
 On Windows use `git clone`; if you download a ZIP instead, unblock the two `.ps1` files (Properties > Unblock) or nothing will start.
 
-Then scan the QR code with the phone. The first time, the phone installs a certificate (once): compare its SHA-256 fingerprint with the one on the computer's screen, then type the 8-digit code on the phone. To stop, choose "Çık" in the icon's menu (Linux: press `q`).
+Then scan the QR code with the phone. The first time, the phone installs a certificate (once): compare its SHA-256 fingerprint with the one on the computer's screen, then type the 8-digit code, only on the page whose address starts with `https://`. A paired phone is remembered for 90 days ("Telefonları unut" in the menu, `u` on Linux, forgets all). On a Mac the address is the computer's `.local` name, so it stays when the network changes; this has been tried on one Wi-Fi network only, and where a phone cannot find the name (older Android, possibly a phone's own hotspot) use the IP address shown under the QR code. Windows and Linux use the IP address, which changes with the network. To stop, choose "Çık" in the icon's menu (Linux: press `q`).
 
-**Read before using:** the phone installs a root certificate whose private key is deleted right away; the key that stays on the computer can only certify private network addresses. Anyone holding your unlocked phone while messaging is on can give work to your sessions. It relies on `claude agents --json` and on the undocumented transcript files, so a Claude Code update can break it. Details (in Turkish): [SECURITY.md](SECURITY.md).
+**Read before using:** the phone installs a root certificate whose private key is deleted right away; the key that stays on the computer can only certify private network addresses and, on a Mac, the computer's own `.local` name. Anyone holding your unlocked phone while messaging is on can give work to your sessions. It relies on `claude agents --json` and on the undocumented transcript files, so a Claude Code update can break it. Details (in Turkish): [SECURITY.md](SECURITY.md).
 
 Tests: `node --test test.js` · License: [MIT](LICENSE) · QR code library: [vendor/qrcode](vendor/qrcode/NOTICE.md)
 
@@ -49,16 +49,18 @@ Günlük kullanım yalnız bir Mac ve Android telefonda denendi. **Windows ve Li
 ### Başlat
 - **Mac:** `sh build-app.sh`, sonra `build/Remote Office.app` (istersen Uygulamalar'a sürükle).
 - **Windows:** `start-windows.cmd` dosyasına çift tıkla. "Git for Windows" kurulu olmalı; güvenlik duvarı sorarsa Node.js'e kendi ağında izin ver.
-- **Linux:** `node server.js` (`sudo` parolanı sorar). Tuşlar: `m` mesaj aç/kapat, `k` yeni karekod, `i` ilk kez bağlanan telefon, `q` çık.
+- **Linux:** `node server.js` (`sudo` parolanı sorar). Tuşlar: `m` mesaj aç/kapat, `k` yeni karekod, `i` ilk kez bağlanan telefon, `u` telefonları unut, `q` çık.
 
 ### Kullan
 1. Açılış kilidini geç (Touch ID, Windows Hello ya da parola).
-2. Telefon kamerasıyla karekodu okut. İlk seferde sertifika sayfası açılır (**bir kez**): sertifikayı indirip kur, parmak izini bilgisayardakiyle karşılaştır, "Remote Office'i aç" deyip bilgisayardaki 8 haneli kodu yaz.
+2. Telefon kamerasıyla karekodu okut. İlk seferde sertifika sayfası açılır (**bir kez**): sertifikayı indirip kur, parmak izini bilgisayardakiyle karşılaştır, "Remote Office'i aç" deyip bilgisayardaki 8 haneli kodu yaz (yalnız adresi `https://` ile başlayan sayfaya).
 3. Bağlanınca pencere kapanır; uygulama menü çubuğunda (Windows'ta saatin yanında) durur.
 4. Mesaj yazacaksan o simgeden **"Telefondan mesaj gönderme"**yi aç. Sen kapatana kadar açık kalır.
 5. Bitince simgeden **"Çık"**.
 
-Karekod her açılışta ve bilgisayarın adresi değişince yeniden okutulur (telefonda ana ekrana eklenen simge eski adreste kalır).
+Eşleşen telefon 90 gün hatırlanır; hepsini silmek için simgeden **"Telefonları unut"**.
+- **Mac:** adres bilgisayarın `.local` adıdır, ağ değişse de aynı kalır; karekod yeniden gerekmez. Yalnız bir Wi-Fi ağında denendi. Telefon adı bulamazsa (eski Android, belki telefonun kendi internet paylaşımı) karekodun altındaki IP adresini kullan.
+- **Windows ve Linux:** adres IP'dir; ağ değişince karekod yeniden okutulur.
 
 Okuma yerelde kalır. **Mesaj göndermek internet ister:** her mesaj küçük bir Claude çağrısıyla iletilir (hesabının kullanımından düşer).
 
