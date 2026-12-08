@@ -19,6 +19,7 @@ done
 iconutil -c icns build/icon.iconset -o "$app/Contents/Resources/icon.icns"
 rm -rf build/icon.iconset build/icon.svg
 plist="$app/Contents/Info.plist"
+# LSUIElement: it lives in the menu bar. Utilities that quit an app when its last window closes leave such apps alone.
 cat > "$plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -31,6 +32,7 @@ cat > "$plist" <<'EOF'
   <key>CFBundleShortVersionString</key><string>0.1</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>LSUIElement</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>Telefonun bu Mac'e yerel ağdan bağlanması için.</string>
 </dict></plist>
 EOF

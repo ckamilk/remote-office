@@ -143,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case "ready": // a remembered phone needs no QR code
                 failed = false
                 state.title = "Hazır ✓"
-                show("Hazır ✓ Kayıtlı telefon: \(event["phones"] as? Int ?? 0). Menü çubuğundayım.",
+                show("Hazır ✓ Kayıtlı eşleşme: \(event["phones"] as? Int ?? 0). Menü çubuğundayım.",
                      below: "\(event["address"] as? String ?? "")\nBağlanamazsa menüden \"Karekodu göster\".\(warning)")
                 hideSoon()
             case "paired":
