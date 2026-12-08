@@ -17,7 +17,7 @@ jobs:
           node-version: 22
       - run: node --test --test-timeout=60000 test.js
       - name: Windows Hello plumbing and the tray, without a prompt
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: powershell
         run: |
           $env:USERPROFILE = "$env:RUNNER_TEMP\ro"

@@ -28,6 +28,8 @@ cd remote-office
 | Windows | double-click `start-windows.cmd` | Windows Hello | [Git for Windows](https://git-scm.com/download/win) (for `openssl`); allow Node.js through the firewall on your network |
 | Linux | `node server.js` | your `sudo` password | `openssl`; open ports 8443 and 8080 if you run a firewall |
 
+On Windows use `git clone`; if you download a ZIP instead, unblock the two `.ps1` files (Properties > Unblock) or nothing will start.
+
 Then scan the QR code with the phone. The first time, the phone installs a certificate (once). To stop, choose "Çık" in the icon's menu (Linux: press `q`).
 
 **Read before using:** the phone installs a root certificate whose private key is deleted right away; the key that stays on the computer can only certify private network addresses. Anyone holding your unlocked phone while messaging is on can give work to your sessions. It relies on `claude agents --json` and on the undocumented transcript files, so a Claude Code update can break it. Details (in Turkish): [SECURITY.md](SECURITY.md).
@@ -56,7 +58,7 @@ Günlük kullanım yalnız bir Mac ve Android telefonda denendi. **Windows ve Li
 4. Mesaj yazacaksan o simgeden **"Telefondan mesaj gönderme"**yi aç. Sen kapatana kadar açık kalır.
 5. Bitince simgeden **"Çık"**.
 
-Karekod her açılışta ve bilgisayarın adresi değişince yeniden okutulur.
+Karekod her açılışta ve bilgisayarın adresi değişince yeniden okutulur (telefonda ana ekrana eklenen simge eski adreste kalır).
 
 Okuma yerelde kalır. **Mesaj göndermek internet ister:** her mesaj küçük bir Claude çağrısıyla iletilir (hesabının kullanımından düşer).
 

@@ -130,6 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let text = event["text"] as? String ?? ""
             switch event["type"] as? String {
             case "qr": // also after an address change: the phone must scan again
+                failed = false
                 let first = event["first"] as? Bool ?? false
                 state.title = "Telefon bekleniyor"
                 show(first ? "Telefon kamerasıyla okut: önce sertifika sayfası açılır" : "Telefon kamerasıyla okut",

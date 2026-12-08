@@ -3,13 +3,18 @@
 # -SelfTest skips the lock, reads the server's first answers and exits (used by the automated tests).
 param([switch]$SelfTest)
 $ErrorActionPreference = 'Stop'
+# the console is hidden, so a start-up error must be shown in a box or it is lost
+trap {
+    if ($SelfTest) { Write-Output "$_" } else { [void][System.Windows.Forms.MessageBox]::Show("$_", 'Remote Office') }
+    exit 1
+}
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 if (-not $SelfTest) {
-    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$PSScriptRoot\unlock.ps1"
+    $why = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$PSScriptRoot\unlock.ps1"
     if ($LASTEXITCODE -ne 0) {
-        [void][System.Windows.Forms.MessageBox]::Show('Kilit açılmadı. Windows Hello (PIN ya da parmak izi) kurulu olmalı.', 'Remote Office')
+        [void][System.Windows.Forms.MessageBox]::Show("Kilit açılmadı. Windows Hello (PIN ya da parmak izi) kurulu olmalı.`n$why", 'Remote Office')
         exit 1
     }
 }
@@ -127,6 +132,7 @@ function Receive($line) {
     $message = $line | ConvertFrom-Json
     switch ($message.type) {
         'qr' { # also after an address change: the phone must scan again
+            $script:failed = $false
             $title = if ($message.first) { 'Telefon kamerasıyla okut: önce sertifika sayfası açılır' } else { 'Telefon kamerasıyla okut' }
             $state.Text = 'Telefon bekleniyor'
             Set-View $title (New-CodeImage $message.rows) ("{0}`nKod: {1}" -f $message.address, $message.code)
@@ -169,7 +175,7 @@ $firstButton.add_Click({ Tell 'first' })
 $firstItem.add_Click({ Tell 'first'; Open-Window })
 $quitItem.add_Click({ Stop-All; [System.Windows.Forms.Application]::Exit() })
 # closing the window only hides it; "Çık" in the icon's menu stops everything
-$form.add_FormClosing({ param($sender, $closing) if (-not $script:quitting) { $closing.Cancel = $true; $form.Hide() } })
+$form.add_FormClosing({ param($sender, $closing) if (-not $script:quitting -and $closing.CloseReason -eq 'UserClosing') { $closing.Cancel = $true; $form.Hide() } })
 
 $hide = New-Object System.Windows.Forms.Timer
 $hide.Interval = 3000

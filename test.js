@@ -244,6 +244,7 @@ process.stdin.once('data', () => {
   assert.deepEqual(fs.readdirSync(dir).filter(n => n.startsWith('message-')), []);
   await until(() => fs.readFileSync(file('started'), 'utf8').length === 2); // the next one is already waiting
   relays.off();
+  await until(() => fs.existsSync(file('exited'))); // Windows cannot delete the folder of a running program
   await assert.rejects(relayer(dir, [file('missing')]).deliver('x', 'selam'), /çalışmadı/);
 });
 

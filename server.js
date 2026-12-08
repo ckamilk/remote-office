@@ -531,7 +531,7 @@ function main([command, argument]) {
   const transcript = transcriptStore(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects'));
   // the relay run is a session too: leave it out of the list
   const getSessions = cached(() => readSessions().then(list => list.filter(s => s.folder !== path.basename(dir))), 3000);
-  let current, code, setup, expiry, sending = false;
+  let current, code, setup, expiry, complained, sending = false;
 
   const endPairing = () => {
     code = undefined;
@@ -548,7 +548,10 @@ function main([command, argument]) {
     const address = first ? `http://${current.ip}:${SETUP_PORT}` : current.url;
     if (first) {
       setup = setupServer(dir, current.url);
-      setup.on('error', e => log(`setup page: ${e.message}`));
+      setup.on('error', e => {
+        log(`setup page: ${e.message}`);
+        emit({ type: 'error', text: `İlk kurulum sayfası açılamadı: ${SETUP_PORT} bağlantı noktası kullanılamıyor.` });
+      });
       setup.listen(SETUP_PORT, current.ip);
     }
     expiry = setTimeout(() => { endPairing(); emit({ type: 'expired', text: 'Karekodun süresi doldu.' }); }, CODE_MINUTES * 60000);
@@ -581,6 +584,8 @@ function main([command, argument]) {
     server.on('error', e => {
       if (e.code === 'EADDRINUSE') return emit({ type: 'error', text: 'Başka bir Remote Office zaten çalışıyor.' }, () => process.exit(1));
       log(`cannot listen on ${url}: ${e.code}`);
+      if (complained !== e.code) emit({ type: 'error', text: `${PORT} bağlantı noktası açılamadı (${e.code}). Yeniden deneniyor.` });
+      complained = e.code;
       current = undefined; // try again on the next tick
     });
     server.listen(PORT, ip, () => {

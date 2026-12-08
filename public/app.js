@@ -59,8 +59,11 @@ function screen(id) {
   $('list').hidden = !!id;
 }
 
+// An address that is gone can hang for a long while: give up and say so.
+const get = url => fetch(url, { signal: AbortSignal.timeout(6000) });
+
 async function showList() {
-  const r = await fetch('/api/sessions');
+  const r = await get('/api/sessions');
   if (r.status === 401) return false;
   if (!r.ok) throw new Error(r.status);
   const list = await r.json();
@@ -99,7 +102,7 @@ async function showChat(id) {
     $('title').textContent = '…';
     $('subtitle').textContent = '';
   }
-  const r = await fetch(`/api/messages?id=${encodeURIComponent(id)}&v=${shown.v}`);
+  const r = await get(`/api/messages?id=${encodeURIComponent(id)}&v=${shown.v}`);
   if (r.status === 401) return false;
   if (r.status === 404) { location.hash = ''; return true; } // session closed
   if (!r.ok) throw new Error(r.status);
@@ -141,7 +144,7 @@ async function refresh() {
     }
     $('note').textContent = paired ? `Güncellendi ${new Date().toLocaleTimeString('tr')}` : '';
   } catch {
-    $('note').textContent = "Bilgisayara ulaşılamıyor. Remote Office açık mı? Açıksa karekodunu yeniden okut.";
+    $('note').textContent = 'Bilgisayara ulaşılamıyor. Remote Office açık mı? Ağ değiştiyse bilgisayardaki karekodu yeniden okut.'; // it goes on trying
   }
   loading = false;
   if (again) { again = false; refresh(); }
@@ -184,6 +187,6 @@ async function pairFromLink() {
   const code = /^#k=(\d{8})$/.exec(location.hash)?.[1];
   if (!code) return;
   history.replaceState(null, '', '/');
-  await fetch('/api/pair', { method: 'POST', body: code }).catch(() => {});
+  await fetch('/api/pair', { method: 'POST', body: code, signal: AbortSignal.timeout(6000) }).catch(() => {});
 }
 pairFromLink().finally(refresh);
