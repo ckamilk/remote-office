@@ -13,7 +13,7 @@ Read your Claude Code sessions on your phone and send them messages, **over your
 - No approvals. A phone message reaches the session as coming from *another session*, so it cannot answer a permission prompt or a question dialog.
 - Reading stays on your network. **Sending needs the internet:** each message is passed on by a small `claude -p` run, which counts against your Claude usage.
 
-**Requirements:** Node 18+, Claude Code **2.1.295 or later**, and a phone on the same network (its own hotspot works). The phone needs no app: it opens a web page. **The interface is in Turkish.**
+**Requirements:** Node 18+, Claude Code **2.1.295 or later**, and a phone on the same network (its own hotspot works). The phone needs no app: it opens a web page. **The interface speaks English, Chinese, Hindi, Spanish, Arabic, French and Turkish**, following the phone's and the computer's own language (English otherwise). Translations other than English and Turkish have not been checked by a native speaker.
 
 **How far it is tested:** daily use only on one Mac (macOS 27) with an Android phone. The code Windows and Linux share with it has automated tests, but the Windows tray and the Linux panel **have not been tried on a real computer**; iPhone has not been tried.
 
@@ -30,7 +30,7 @@ cd remote-office
 
 On Windows use `git clone`; if you download a ZIP instead, unblock the two `.ps1` files (Properties > Unblock) or nothing will start.
 
-Then scan the QR code with the phone. The first time, the phone installs a certificate (once): compare its SHA-256 fingerprint with the one on the computer's screen, then type the 8-digit code, only on the page whose address starts with `https://`. A paired phone is remembered for 90 days ("Telefonları unut" in the menu, `u` on Linux, forgets all). On a Mac the QR code opens the IP address and the page then moves to the computer's `.local` name, which stays when the network changes, so a home-screen icon keeps working. The name has been found on one home Wi-Fi; on an Android phone's own hotspot it was **not** found: there, scan the QR code again (the saved icon will not open). Windows and Linux use the IP address, which changes with the network. To stop, choose "Çık" in the icon's menu (Linux: press `q`).
+Then scan the QR code with the phone. The first time, the phone installs a certificate (once): compare its SHA-256 fingerprint with the one on the computer's screen, then type the 8-digit code, only on the page whose address starts with `https://`. A paired phone is remembered for 90 days ("Forget phones" in the menu, `u` on Linux, forgets all). On a Mac the QR code opens the IP address and the page then moves to the computer's `.local` name, which stays when the network changes, so a home-screen icon keeps working. The name has been found on one home Wi-Fi; on an Android phone's own hotspot it was **not** found: there, scan the QR code again (the saved icon will not open). Windows and Linux use the IP address, which changes with the network. To stop, choose "Quit Remote Office" in the icon's menu (Linux: press `q`).
 
 **Read before using:** the phone installs a root certificate whose private key is deleted right away; the key that stays on the computer can only certify private network addresses and, on a Mac, the computer's own `.local` name (and names under it). **If the phone ever shows a certificate warning for this page, do not continue past it.** If you installed an earlier version's certificate, delete it from the phone. Anyone holding your unlocked phone while messaging is on can give work to your sessions. It relies on `claude agents --json` and on the undocumented transcript files, so a Claude Code update can break it. Details (in Turkish): [SECURITY.md](SECURITY.md).
 
@@ -41,6 +41,8 @@ Tests: `node --test test.js` · License: [MIT](LICENSE) · QR code library: [ven
 Telefondan Claude Code oturumlarını (terminal ve masaüstü) izle ve onlara mesaj yaz; bağlantı **yalnız yerel ağda**. Uygulama çalışmıyorken hiçbir şey çalışmaz. Anthropic'in ürünü değildir.
 
 **Onay verme yok.** Telefondan yazılan mesaj oturuma "başka oturumdan" diye ulaşır; izin ya da soru penceresini cevaplamaz.
+
+Arayüz 7 dilde (Türkçe, İngilizce, Çince, Hintçe, İspanyolca, Arapça, Fransızca); telefonun ve bilgisayarın diline göre seçilir.
 
 ### Gerekenler
 Node 18+, Claude Code 2.1.295 ya da yenisi, aynı ağda bir telefon (telefonun internet paylaşımı da olur). Telefona uygulama kurulmaz; web sayfası açılır (istersen "Ana ekrana ekle").

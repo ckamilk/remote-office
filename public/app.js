@@ -1,11 +1,28 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const STATUS = { waiting: 'Seni bekliyor', busy: 'Çalışıyor', idle: 'Boşta' };
+const STATUS = { waiting: 'stWaiting', busy: 'stBusy', idle: 'stIdle' };
 const WAITING = {
-  'permission prompt': 'onay', 'input needed': 'cevap', 'sandbox request': 'ağ izni',
-  'worker request': 'yardımcı isteği', 'dialog open': 'açık pencere',
+  'permission prompt': 'wPermission', 'input needed': 'wInput', 'sandbox request': 'wSandbox',
+  'worker request': 'wWorker', 'dialog open': 'wDialog',
 };
 let timer, loading = false, again = false, shown = { id: '', v: '' };
+
+// The phone's own language, if it is one of ours. Until the texts arrive, keys stand in for them.
+let words = {}, lang = 'en';
+const t = (key, ...args) => (words[key] || key).replace(/\{(\d)\}/g, (_, i) => args[i]);
+let translated;
+function translate() {
+  return translated ||= get('/strings.json').then(r => r.json()).then(all => {
+    const two = String(navigator.language).slice(0, 2).toLowerCase();
+    lang = Object.hasOwn(all, two) ? two : 'en';
+    words = all[lang];
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    for (const n of document.querySelectorAll('[data-text]')) n.textContent = t(n.dataset.text);
+    for (const n of document.querySelectorAll('[data-label]')) n.setAttribute('aria-label', t(n.dataset.label));
+    for (const n of document.querySelectorAll('[data-placeholder]')) n.placeholder = t(n.dataset.placeholder);
+  }).catch(e => { translated = undefined; throw e; });
+}
 
 // Everything from the Mac is free text: nodes and textContent only, never innerHTML.
 function el(tag, className, ...children) {
@@ -14,20 +31,24 @@ function el(tag, className, ...children) {
   node.append(...children);
   return node;
 }
-const chip = s => el('span', `chip ${s.status}`, (STATUS[s.status] || s.status) + (s.waitingFor ? `: ${WAITING[s.waitingFor] || s.waitingFor}` : ''));
+const chip = s => el('span', `chip ${s.status}`, (STATUS[s.status] ? t(STATUS[s.status]) : s.status) + (s.waitingFor ? `: ${WAITING[s.waitingFor] ? t(WAITING[s.waitingFor]) : s.waitingFor}` : ''));
 
 function ago(at) {
   if (!at) return '';
   const minutes = Math.floor((Date.now() - at) / 60000);
-  if (minutes < 1) return 'şimdi';
-  if (minutes < 60) return `${minutes} dk önce`;
-  return minutes < 1440 ? `${Math.floor(minutes / 60)} sa önce` : `${Math.floor(minutes / 1440)} gün önce`;
+  if (minutes < 1) return t('now');
+  const past = new Intl.RelativeTimeFormat(lang, { style: 'short' });
+  if (minutes < 60) return past.format(-minutes, 'minute');
+  return minutes < 1440 ? past.format(-Math.floor(minutes / 60), 'hour') : past.format(-Math.floor(minutes / 1440), 'day');
 }
+
+// text written by a person or Claude keeps its own direction, whatever the page's
+const auto = node => { node.dir = 'auto'; return node; };
 
 function card(s) {
   const a = el('a', `card ${s.status}`,
-    el('div', 'top', el('strong', '', s.name), chip(s)),
-    el('p', 'last', s.last || ''),
+    el('div', 'top', auto(el('strong', '', s.name)), chip(s)),
+    auto(el('p', 'last', s.last || '')),
     el('div', 'meta', [s.folder, ago(s.at)].filter(Boolean).join(' · ')));
   a.href = `#${s.id}`;
   return el('li', '', a);
@@ -70,26 +91,26 @@ async function showList() {
   if (location.hash.slice(1)) return true; // the person opened a session meanwhile
   const count = status => list.filter(s => s.status === status).length;
   $('title').textContent = 'Remote Office';
-  $('subtitle').textContent = [count('waiting') && `${count('waiting')} seni bekliyor`, count('busy') && `${count('busy')} çalışıyor`, `${list.length} oturum`].filter(Boolean).join(' · ');
+  $('subtitle').textContent = [count('waiting') && t('needYou', count('waiting')), count('busy') && t('working', count('busy')), t('count', list.length)].filter(Boolean).join(' · ');
   $('list').replaceChildren(...list.map(card));
   return true;
 }
 
-// A message another session sent; the phone's own arrive this way too, from the relay named "Telefon".
-// shortcut: any local session named "Telefon" looks like the phone (display only); mark the relay's own if it matters.
+// A message another session sent; the phone's own arrive this way too, from the relay named "Phone".
+// shortcut: any local session named "Phone" looks like the phone (display only); mark the relay's own if it matters.
 function bubble(m) {
-  if (m.who !== 'peer') return el('div', `msg ${m.who}`, ...format(m.text));
-  const mine = m.from === 'Telefon';
-  return el('div', `msg ${mine ? 'you' : 'claude'}`, el('div', 'from', mine ? 'Telefondan' : `Başka oturumdan: ${m.from}`), ...format(m.text));
+  // the direction goes on the text inside: on the bubble it would also move the bubble to the other side
+  const body = auto(el('div', '', ...format(m.text)));
+  if (m.who !== 'peer') return el('div', `msg ${m.who}`, body);
+  const mine = m.from === 'Phone';
+  return el('div', `msg ${mine ? 'you' : 'claude'}`, el('div', 'from', mine ? t('fromPhone') : t('fromOther', m.from)), body);
 }
 
 // `said` is the outcome of the last send, shown until the person types again.
 let canSend = false, waiting = false, said = '';
 function hint() {
   $('send').hidden = !canSend;
-  $('hint').textContent = !canSend ? 'Mesaj yazmak için bilgisayardaki Remote Office simgesinden "Telefondan mesaj gönderme"yi aç.'
-    : said || (waiting ? 'Bu oturum bilgisayarda cevap bekliyor; buradan yazdığın o pencereyi cevaplamaz.'
-      : 'Mesaj oturuma "başka oturumdan" diye ulaşır; onay yerine geçmez.');
+  $('hint').textContent = !canSend ? t('hintOff') : said || t(waiting ? 'hintWaiting' : 'hintDefault');
 }
 
 async function showChat(id) {
@@ -119,7 +140,7 @@ async function showChat(id) {
     shown.v = data.v;
     $('chat').replaceChildren(...(data.messages.length
       ? data.messages.map(bubble)
-      : [el('p', '', 'Henüz mesaj yok.')]));
+      : [el('p', '', t('noMessages'))]));
     if (first || atBottom) scrollTo(0, document.body.scrollHeight);
   }
   return true;
@@ -132,6 +153,7 @@ async function refresh() {
   const id = location.hash.slice(1);
   let paired = true;
   try {
+    await translate();
     screen(id);
     paired = await (id ? showChat(id) : showList());
     $('pair').hidden = paired;
@@ -140,11 +162,11 @@ async function refresh() {
       $('list').replaceChildren();
       $('title').textContent = 'Remote Office';
       shown = { id: '', v: '' };
-      $('subtitle').textContent = 'Eşleştirme gerekiyor';
+      $('subtitle').textContent = t('needPair');
     }
-    $('note').textContent = paired ? `Güncellendi ${new Date().toLocaleTimeString('tr')}` : '';
+    $('note').textContent = paired ? t('updated', new Date().toLocaleTimeString(lang)) : '';
   } catch {
-    $('note').textContent = 'Bilgisayara ulaşılamıyor. Remote Office açık mı? Telefon aynı ağda mı? Gerekirse bilgisayardaki karekodu yeniden okut.'; // it goes on trying
+    $('note').textContent = t('unreachable'); // it goes on trying
   }
   loading = false;
   if (again) { again = false; refresh(); }
@@ -155,7 +177,7 @@ $('pair').addEventListener('submit', async e => {
   e.preventDefault();
   const r = await fetch('/api/pair', { method: 'POST', body: $('code').value.trim() }).catch(() => null);
   if (r?.ok) { $('code').value = ''; refresh(); }
-  else $('note').textContent = 'Kod yanlış ya da süresi doldu. Bilgisayarda "Yeni karekod"a bas.';
+  else $('note').textContent = t('wrongCode');
 });
 
 $('text').addEventListener('input', () => { if (!$('go').disabled) { said = ''; hint(); } });
@@ -164,7 +186,7 @@ $('send').addEventListener('submit', async e => {
   const id = shown.id, text = $('text').value.trim();
   if (!text || $('go').disabled) return;
   $('go').disabled = true;
-  said = 'Gönderiliyor… (birkaç saniye sürer)';
+  said = t('sendingNow');
   hint();
   const r = await fetch('/api/send', { method: 'POST', body: JSON.stringify({ id, text }) }).catch(() => null);
   const error = r && !r.ok ? (await r.json().catch(() => ({}))).error : '';
@@ -172,10 +194,10 @@ $('send').addEventListener('submit', async e => {
   if (shown.id !== id) return;
   if (r?.ok) {
     $('text').value = '';
-    said = 'Gönderildi. Oturum okuyunca yukarıda görünür; görünmezse bilgisayarda onay bekliyor olabilir.';
+    said = t('sent');
   } else if (r) {
-    said = error || { 401: 'Eşleştirme düştü; karekodu yeniden okut.', 403: 'Bilgisayarda mesaj izni kapalı.', 404: 'Bu oturum kapanmış.' }[r.status] || 'Gönderilemedi.';
-  } else said = 'Bağlantı koptu; gidip gitmediğini oturumdan kontrol et.';
+    said = error || t({ 401: 'pairLost', 403: 'sendClosed', 404: 'gone' }[r.status] || 'sendFailed');
+  } else said = t('lostConnection');
   hint();
   refresh();
 });

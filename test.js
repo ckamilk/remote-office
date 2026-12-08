@@ -2,7 +2,8 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), crypto = require('crypto'), tls = require('tls'), net = require('net');
-const { localName, lanAddress, ensureCA, serverCert, toView, pairing, deviceStore, createHandler, parseMessages, transcriptStore, addressOf, relayResult, relayer, findOpenssl, claudeCommand, qrRows, qrText, whyNoSending } = require('./server');
+const STRINGS = require('./public/strings.json');
+const { language, setupServer, localName, lanAddress, ensureCA, serverCert, toView, pairing, deviceStore, createHandler, parseMessages, transcriptStore, addressOf, relayResult, relayer, findOpenssl, claudeCommand, qrRows, qrText, whyNoSending } = require('./server');
 const { spawn, execFileSync } = require('child_process');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ro-'));
@@ -267,22 +268,22 @@ test('a send counts only if the exact text went to the exact session', () => {
     { type: 'result', result: 'done' },
   ].map(o => JSON.stringify(o)).join('\n');
   relayResult(run({ to: 'x', message: 'selam' }), 'x', 'selam');
-  assert.throws(() => relayResult(run({ to: 'y', message: 'selam' }), 'x', 'selam'), /değiştirdi/);
-  assert.throws(() => relayResult(run({ to: 'x', message: 'selam!' }), 'x', 'selam'), /değiştirdi/);
-  assert.throws(() => relayResult(run({ to: 'x [ab12]', message: 'selam' }), 'x', 'selam'), /değiştirdi/);
-  assert.throws(() => relayResult(run({ to: 'x', message: 'selam' }, '{"success":false,"message":"no"}'), 'x', 'selam'), /iletmedi/);
-  assert.throws(() => relayResult(run({ to: 'x', message: 'selam' }, 'denied', true), 'x', 'selam'), /iletmedi: denied/);
+  assert.throws(() => relayResult(run({ to: 'y', message: 'selam' }), 'x', 'selam'), /relayChanged/);
+  assert.throws(() => relayResult(run({ to: 'x', message: 'selam!' }), 'x', 'selam'), /relayChanged/);
+  assert.throws(() => relayResult(run({ to: 'x [ab12]', message: 'selam' }), 'x', 'selam'), /relayChanged/);
+  assert.throws(() => relayResult(run({ to: 'x', message: 'selam' }, '{"success":false,"message":"no"}'), 'x', 'selam'), /relayRefused/);
+  assert.throws(() => relayResult(run({ to: 'x', message: 'selam' }, 'denied', true), 'x', 'selam'), /relayRefused: denied/);
   // a wrong send is not forgiven by a right one after it
   const wrongThenRight = `${run({ to: 'y', message: 'selam' })}\n${run({ to: 'x', message: 'selam' }).replace(/"t"/g, '"u"')}`;
-  assert.throws(() => relayResult(wrongThenRight, 'x', 'selam'), /değiştirdi/);
+  assert.throws(() => relayResult(wrongThenRight, 'x', 'selam'), /relayChanged/);
   // and where the guard cannot be relied on, sending is not offered at all
   assert.equal(whyNoSending('2.1.295 (Claude Code)', {}), undefined);
   assert.equal(whyNoSending('3.0.0', undefined), undefined);
-  assert.match(whyNoSending('', {}), /okunamadı/);
-  assert.match(whyNoSending('2.1.294', {}), /2\.1\.295/);
-  assert.match(whyNoSending('1.9.999', {}), /2\.1\.295/);
-  assert.match(whyNoSending('2.1.309', { disableAllHooks: true }), /disableAllHooks/);
-  assert.throws(() => relayResult(JSON.stringify({ type: 'result', result: 'done' }), 'x', 'selam'), /iletmedi: done/);
+  assert.match(whyNoSending('', {}), /^versionUnknown$/);
+  assert.match(whyNoSending('2.1.294', {}), /^versionOld$/);
+  assert.match(whyNoSending('1.9.999', {}), /^versionOld$/);
+  assert.match(whyNoSending('2.1.309', { disableAllHooks: true }), /^hooksOff$/);
+  assert.throws(() => relayResult(JSON.stringify({ type: 'result', result: 'done' }), 'x', 'selam'), /relayRefused: done/);
 });
 
 test('a run waits for the message, may send only that, and answers before it exits', async t => {
@@ -314,7 +315,7 @@ process.stdin.once('data', () => {
   await until(() => fs.readFileSync(file('started'), 'utf8').length === 2); // the next one is already waiting
   relays.off();
   await until(() => fs.existsSync(file('exited'))); // Windows cannot delete the folder of a running program
-  await assert.rejects(relayer(dir, [file('missing')]).deliver('x', 'selam'), /çalışmadı/);
+  await assert.rejects(relayer(dir, [file('missing')]).deliver('x', 'selam'), /relayNoRun/);
 });
 
 test('message permission survives a restart, and closing stdin stops the server', async t => {
@@ -402,15 +403,16 @@ test('a paired phone stays paired across a restart, until forgotten', { skip: !l
 test('the page moves to the name where the phone finds it, and pairs there; else it pairs where it is', async () => {
   const run = async (home, found) => {
     const asked = [], gone = [];
-    const element = () => ({ addEventListener() {}, replaceChildren() {}, hidden: false, value: '' });
+    const element = () => ({ addEventListener() {}, replaceChildren() {}, setAttribute() {}, hidden: false, value: '' });
     const location = { hash: '#k=01234567', replace: url => gone.push(url) };
     require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8'), {
       location, AbortSignal, setTimeout, clearTimeout, encodeURIComponent, scrollTo() {}, addEventListener() {},
       history: { replaceState() { location.hash = ''; } },
-      document: { getElementById: element, addEventListener() {}, createElement: element, hidden: true },
+      navigator: { language: 'ar-EG' }, document: { getElementById: element, addEventListener() {}, createElement: element, querySelectorAll: () => [], documentElement: {}, hidden: true },
       fetch: async url => {
         asked.push(url);
         if (url === '/api/home') return { json: async () => ({ url: home }) };
+        if (url === '/strings.json') return { json: async () => STRINGS };
         if (url.startsWith('https://') && !found) throw new Error('no such name');
         return { ok: true, status: 200, json: async () => [] };
       },
@@ -421,6 +423,34 @@ test('the page moves to the name where the phone finds it, and pairs there; else
   assert.deepEqual(await run('https://box.local:1', true), { gone: ['https://box.local:1/#k=01234567'], paired: false });
   assert.deepEqual(await run('https://box.local:1', false), { gone: [], paired: true });
   assert.deepEqual(await run(null, false), { gone: [], paired: true });
+});
+
+test('seven languages say the same things, and every text the code asks for exists', () => {
+  const keys = Object.keys(STRINGS.en), holes = s => (s.match(/\{\d\}/g) || []).sort().join();
+  assert.deepEqual(Object.keys(STRINGS).sort(), ['ar', 'en', 'es', 'fr', 'hi', 'tr', 'zh']);
+  for (const [lang, words] of Object.entries(STRINGS)) {
+    assert.deepEqual(Object.keys(words), keys, lang);
+    for (const key of keys) assert.ok(words[key] && holes(words[key]) === holes(STRINGS.en[key]), `${lang} ${key}`);
+    for (const key of keys) assert.doesNotMatch(words[key], /<|\$\{/, `${lang} ${key}`); // they go into HTML as they are
+  }
+  const code = ['server.js', 'public/app.js', 'public/index.html', 'app/main.swift', 'windows/tray.ps1']
+    .map(n => fs.readFileSync(path.join(__dirname, n), 'utf8')).join('\n');
+  const quoted = new Set([...code.matchAll(/['"]([a-z][A-Za-z]+)['"]|\bs\.([a-z][A-Za-z]+)/g)].map(m => m[1] || m[2]));
+  assert.deepEqual(keys.filter(key => !quoted.has(key)), []); // no text nobody shows
+  const asked = [...code.matchAll(/(?:\bt\(|\bT |problem\(|refuse\(\d+, |data-(?:text|label|placeholder)=)['"]([A-Za-z]+)['"]/g)].map(m => m[1]);
+  assert.ok(asked.length > 60);
+  assert.deepEqual(asked.filter(key => !keys.includes(key)), []);
+  assert.deepEqual(['ar-EG', 'zh_CN.UTF-8', 'FR', 'fr-CH, de;q=0.8', 'de', 'C', '', undefined, '__proto__'].map(language), ['ar', 'zh', 'fr', 'fr', 'en', 'en', 'en', 'en', 'en']);
+});
+
+test('the setup page speaks the phone\'s language, right to left for Arabic', async t => {
+  const server = setupServer(__dirname, 'https://192.168.1.5:8443');
+  await new Promise(ok => server.listen(0, '127.0.0.1', ok));
+  t.after(() => server.close());
+  const page = async accept => (await fetch(`http://127.0.0.1:${server.address().port}/`, { headers: { 'accept-language': accept } })).text();
+  assert.match(await page('ar-EG,ar;q=0.9'), /lang="ar" dir="rtl"/);
+  const odd = await page('"><script>');
+  assert.ok(odd.includes('lang="en" dir="ltr"') && !odd.includes('<script>') && odd.includes('href="https://192.168.1.5:8443/"'));
 });
 
 test('only what the person and Claude said is shown', t => {

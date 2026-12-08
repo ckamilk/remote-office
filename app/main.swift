@@ -4,32 +4,45 @@ import Cocoa
 import CoreImage.CIFilterBuiltins
 import LocalAuthentication
 
+// The Mac's language if it is one of ours, else English. The texts are the same file the phone page uses.
+let (lang, words): (String, [String: String]) = {
+    let url = URL(fileURLWithPath: (Bundle.main.resourcePath ?? ".") + "/public/strings.json")
+    let all = (try? JSONSerialization.jsonObject(with: Data(contentsOf: url))) as? [String: [String: String]] ?? [:]
+    let two = String((Locale.preferredLanguages.first ?? "en").prefix(2))
+    return all[two] != nil ? (two, all[two]!) : ("en", all["en"] ?? [:])
+}()
+func t(_ key: String, _ value: String = "") -> String {
+    (words[key] ?? key).replacingOccurrences(of: "{0}", with: value)
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let server = Process(), input = Pipe(), output = Pipe()
     var buffer = Data(), failed = false, sending = false
     var window: NSWindow?
     var statusItem: NSStatusItem?
     let stack = NSStackView()
-    let status = NSTextField(wrappingLabelWithString: "Başlıyor…")
+    let status = NSTextField(wrappingLabelWithString: t("starting"))
     let picture = NSImageView()
     let address = NSTextField(wrappingLabelWithString: "")
-    let note = NSTextField(wrappingLabelWithString: "Telefon bağlanınca uygulama menü çubuğuna iner; oradan kapatılır.")
-    let state = NSMenuItem(title: "Telefon bekleniyor", action: nil, keyEquivalent: "")
-    lazy var sendBox = NSButton(checkboxWithTitle: "Telefondan mesaj göndermeye izin ver", target: self, action: #selector(toggleSend))
-    lazy var sendItem = entry("Telefondan mesaj gönderme", #selector(toggleSend))
+    let note = NSTextField(wrappingLabelWithString: t("trayNote"))
+    let state = NSMenuItem(title: t("waitingPhone"), action: nil, keyEquivalent: "")
+    lazy var sendBox = NSButton(checkboxWithTitle: t("allowSend"), target: self, action: #selector(toggleSend))
+    lazy var sendItem = entry(t("menuSend"), #selector(toggleSend))
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
         // Touch ID, Apple Watch or the Mac password. No other way in.
-        LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "telefon bağlantısını açmak") { ok, _ in
+        LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: t("unlockReason")) { ok, _ in
             DispatchQueue.main.async { if ok { self.open() } else { NSApp.terminate(nil) } }
         }
     }
 
     func open() {
-        let again = NSButton(title: "Yeni karekod", target: self, action: #selector(newCode))
-        let first = NSButton(title: "Telefon ilk kez bağlanıyor", target: self, action: #selector(firstCode))
-        stack.setViews([status, picture, address, NSStackView(views: [again, first]), sendBox, note], in: .top)
+        let again = NSButton(title: t("newCode"), target: self, action: #selector(newCode))
+        let first = NSButton(title: t("firstPhone"), target: self, action: #selector(firstCode))
+        let buttons = NSStackView(views: [again, first])
+        buttons.orientation = .vertical // some languages are too long to sit side by side
+        stack.setViews([status, picture, address, buttons, sendBox, note], in: .top)
         stack.orientation = .vertical
         stack.spacing = 14
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
@@ -52,7 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.delegate = self
         self.window = window
         buildStatusItem()
-        show("Başlıyor…")
+        show(t("starting"))
         window.center()
         showWindow()
         startServer()
@@ -68,10 +81,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "bubble.left.fill", accessibilityDescription: "Remote Office")
         let menu = NSMenu()
-        let quit = NSMenuItem(title: "Remote Office'ten Çık", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
-        for entry in [state, .separator(), sendItem, self.entry("Karekodu göster", #selector(newCode)),
-                      self.entry("Telefon ilk kez bağlanıyor", #selector(firstCode)),
-                      self.entry("Telefonları unut", #selector(forgetPhones)), .separator(), quit] {
+        let quit = NSMenuItem(title: t("quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        for entry in [state, .separator(), sendItem, self.entry(t("showCode"), #selector(newCode)),
+                      self.entry(t("firstPhone"), #selector(firstCode)),
+                      self.entry(t("forget"), #selector(forgetPhones)), .separator(), quit] {
             menu.addItem(entry)
         }
         item.menu = menu
@@ -99,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         server.arguments = [(Bundle.main.resourcePath ?? ".") + "/server.js", "app"]
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = info["ROPath"] as? String ?? "/usr/local/bin:/usr/bin:/bin"
+        environment["RO_LANG"] = lang
         server.environment = environment
         server.standardInput = input
         server.standardOutput = output
@@ -109,14 +123,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         server.terminationHandler = { _ in
             DispatchQueue.main.async {
-                if !self.failed { self.trouble("Sunucu durdu. Uygulamayı kapatıp yeniden aç.") }
+                if !self.failed { self.trouble(t("serverStopped")) }
             }
         }
-        do { try server.run() } catch { trouble("Sunucu başlatılamadı: \(error.localizedDescription)") }
+        do { try server.run() } catch { trouble(t("serverFailed", error.localizedDescription)) }
     }
 
     func trouble(_ text: String) {
-        state.title = "Sorun var"
+        state.title = t("problem")
         show(text)
         showWindow()
     }
@@ -134,21 +148,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case "qr": // a new phone, or one that was never told this address
                 failed = false
                 let first = event["first"] as? Bool ?? false
-                let print = (event["fingerprint"] as? String).map { "\nSertifika parmak izi (telefondakiyle aynı olmalı):\n\($0)" } ?? ""
-                state.title = "Telefon bekleniyor"
-                show(first ? "Okut, sertifikayı kur; kodu yalnız https:// sayfasına yaz" : "Telefon kamerasıyla okut",
+                let print = (event["fingerprint"] as? String).map { "\n\(t("fingerprint"))\n\($0)" } ?? ""
+                state.title = t("waitingPhone")
+                show(t(first ? "scanFirst" : "scan"),
                      code: event["link"] as? String,
-                     below: "\(event["address"] as? String ?? "")\nKod: \(event["code"] as? String ?? "")\(print)\(warning)")
+                     below: "\(event["address"] as? String ?? "")\n\(t("code", event["code"] as? String ?? ""))\(print)\(warning)")
                 showWindow()
             case "ready": // a remembered phone needs no QR code
                 failed = false
-                state.title = "Hazır ✓"
-                show("Hazır ✓ Kayıtlı eşleşme: \(event["phones"] as? Int ?? 0). Menü çubuğundayım.",
-                     below: "\(event["address"] as? String ?? "")\nBağlanamazsa menüden \"Karekodu göster\".\(warning)")
+                state.title = t("ready")
+                show(t("readyText", String(event["phones"] as? Int ?? 0)),
+                     below: "\(event["address"] as? String ?? "")\n\(t("cannotConnect"))\(warning)")
                 hideSoon()
             case "paired":
-                state.title = "Telefon bağlı ✓"
-                show("Telefon bağlandı ✓ Menü çubuğundayım.")
+                state.title = t("connected")
+                show(t("inMenuBar"))
                 hideSoon()
             case "send":
                 sending = event["on"] as? Bool ?? false
@@ -159,8 +173,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     showWindow()
                 }
             case "expired":
-                state.title = "Karekodun süresi doldu"
-                show("\(text) \"Yeni karekod\"a bas.")
+                state.title = t("codeExpired")
+                show(t("codeExpiredNew"))
             case "error":
                 failed = true
                 trouble(text)
@@ -223,7 +237,7 @@ let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.regular)
 let menu = NSMenu(), item = NSMenuItem(), submenu = NSMenu()
-submenu.addItem(withTitle: "Remote Office'ten Çık", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+submenu.addItem(withTitle: t("quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 item.submenu = submenu
 menu.addItem(item)
 app.mainMenu = menu

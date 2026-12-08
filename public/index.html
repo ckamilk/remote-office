@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
@@ -22,7 +22,7 @@
     padding: calc(10px + env(safe-area-inset-top)) 16px 10px; display: flex; align-items: center; gap: 10px; }
   header h1 { font-size: 1.15rem; margin: 0; line-height: 1.25; overflow-wrap: anywhere; }
   header p { margin: 0; color: var(--muted); font-size: .85rem; }
-  #back { font-size: 1.8rem; line-height: 1; text-decoration: none; color: var(--text); padding: 6px 12px 10px 2px; }
+  #back { font-size: 1.8rem; line-height: 1; text-decoration: none; color: var(--text); padding: 6px 12px 10px; }
   main { max-width: 40rem; margin: 0 auto; padding: 12px 12px calc(160px + env(safe-area-inset-bottom)); }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
   a.card { display: block; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; color: inherit; text-decoration: none; }
@@ -35,13 +35,13 @@
   .last { margin: 6px 0 0; color: var(--muted); font-size: .9rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
   .meta { margin-top: 8px; color: var(--muted); font-size: .78rem; }
   .msg { max-width: 92%; border-radius: 16px; padding: 10px 14px; margin-bottom: 10px; overflow-wrap: anywhere; white-space: pre-wrap; }
-  .msg.claude { background: var(--card); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
-  .msg.you { background: var(--mine); color: var(--mine-text); margin-left: auto; width: fit-content; border-bottom-right-radius: 4px; }
-  .msg pre { background: var(--bg); color: var(--text); border-radius: 8px; padding: 8px; overflow-x: auto; margin: 6px 0; font-size: .82rem; }
+  .msg.claude { background: var(--card); border: 1px solid var(--line); border-end-start-radius: 4px; }
+  .msg.you { background: var(--mine); color: var(--mine-text); margin-inline-start: auto; width: fit-content; border-end-end-radius: 4px; }
+  .msg pre { direction: ltr; text-align: left; background: var(--bg); color: var(--text); border-radius: 8px; padding: 8px; overflow-x: auto; margin: 6px 0; font-size: .82rem; }
   .msg code { font-family: ui-monospace, monospace; font-size: .9em; }
   .msg .table { overflow-x: auto; white-space: normal; margin: 6px 0; }
   .msg table { border-collapse: collapse; font-size: .88rem; }
-  .msg th, .msg td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+  .msg th, .msg td { border: 1px solid var(--line); padding: 4px 8px; text-align: start; vertical-align: top; }
   .msg .from { font-size: .72rem; opacity: .8; margin-bottom: 2px; }
   #reply { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); padding: 10px 12px calc(8px + env(safe-area-inset-bottom)); }
   #send { display: flex; align-items: end; gap: 8px; max-width: 40rem; margin: 0 auto; }
@@ -55,7 +55,7 @@
   :focus-visible { outline: 3px solid var(--mine); outline-offset: 2px; }
 </style>
 <header>
-  <a id="back" href="#" aria-label="Oturumlara dön" hidden>‹</a>
+  <a id="back" href="#" data-label="back" hidden>‹</a>
   <div>
     <h1 id="title">Remote Office</h1>
     <p id="subtitle"></p>
@@ -63,18 +63,18 @@
 </header>
 <main>
   <form id="pair" hidden>
-    <label for="code">Bilgisayardaki 8 haneli kod</label>
+    <label for="code" data-text="codeLabel"></label>
     <input id="code" inputmode="numeric" autocomplete="off" maxlength="8" required>
-    <button>Eşleştir</button>
+    <button data-text="pair"></button>
   </form>
-  <ul id="list" aria-label="Oturumlar"></ul>
-  <section id="chat" aria-label="Mesajlar" hidden></section>
-  <p id="note" role="status">Yükleniyor…</p>
+  <ul id="list" data-label="sessions"></ul>
+  <section id="chat" data-label="messages" hidden></section>
+  <p id="note" role="status" data-text="loading">…</p>
 </main>
 <footer id="reply" hidden>
   <form id="send" hidden>
-    <textarea id="text" rows="2" maxlength="4000" placeholder="Mesaj yaz…" aria-label="Mesaj" required></textarea>
-    <button id="go">Gönder</button>
+    <textarea id="text" rows="2" maxlength="4000" data-placeholder="placeholder" data-label="message" dir="auto" required></textarea>
+    <button id="go" data-text="send"></button>
   </form>
   <p id="hint" role="status"></p>
 </footer>

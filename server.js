@@ -8,6 +8,16 @@ const fs = require('fs'), os = require('os'), path = require('path'), crypto = r
 const http = require('http'), https = require('https');
 const { spawn, spawnSync, execFile, execFileSync } = require('child_process');
 const QRCode = require('./vendor/qrcode'), QRErrorCorrectLevel = require('./vendor/qrcode/QRErrorCorrectLevel');
+const STRINGS = require('./public/strings.json');
+
+// `ar-EG`, `zh_CN.UTF-8`, `fr-CH, de;q=0.8` -> one of ours, else English.
+const language = given => { const two = String(given || '').trim().slice(0, 2).toLowerCase(); return Object.hasOwn(STRINGS, two) ? two : 'en'; };
+const say = (lang, key, ...args) => STRINGS[lang][key].replace(/\{(\d)\}/g, (_, i) => args[i]);
+// what the computer's own screen shows: the app and the tray pass its language, a terminal has LANG
+const HERE = language(process.env.RO_LANG || process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG);
+const t = (key, ...args) => say(HERE, key, ...args);
+// an error the phone will show in its own language; the log keeps the key
+const problem = (key, detail = '') => Object.assign(new Error(detail ? `${key}: ${detail}` : key), { key, detail });
 
 // the override is for the tests, which must not collide with a running app
 const PORT = Number(process.env.REMOTE_OFFICE_PORT) || 8443, SETUP_PORT = 8080, CODE_MINUTES = 10, CODE_TRIES = 5, KEEP_DAYS = 90;
@@ -142,14 +152,16 @@ function setupServer(dir, url) {
       res.writeHead(200, { 'content-type': 'application/x-x509-ca-cert', 'content-disposition': 'attachment; filename="remote-office.crt"' });
       return res.end(fs.readFileSync(path.join(dir, 'ca.crt')));
     }
+    const lang = language(req.headers['accept-language']), s = STRINGS[lang]; // our own texts, never the request's
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    res.end(`<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Remote Office kurulumu</title><body style="font:18px/1.5 system-ui;margin:16px"><h1>Remote Office kurulumu</h1>
-<p>Bu adımlar bir kez yapılır.</p>
-<p>1. <a href="/ca.crt">Sertifikayı indir</a></p>
-<p>2. <b>Android:</b> Ayarlar'da "CA sertifikası" diye ara, indirilen remote-office.crt dosyasını kur.<br><b>iPhone:</b> Profili yükle, sonra Genel → Hakkında → Sertifika Güven Ayarları'ndan aç.</p>
-<p>3. <b>Kontrol et:</b> telefonda sertifikanın ayrıntılarındaki SHA-256 parmak izi, bilgisayar ekranındakiyle aynı olmalı.<br>Android: Ayarlar → "Güvenilen kimlik bilgileri" → Kullanıcı → Remote Office. Farklıysa sertifikayı sil ve devam etme.</p>
-<p>4. Bu sayfaya dön, <a href="${url}/">Remote Office'i aç</a> ve bilgisayardaki 8 haneli kodu yaz.<br><b>Kodu yalnız https:// sayfasına yaz; adres çubuğunda "Güvenli değil" yazıyorsa yazma.</b> Bu sayfa kodu istemez.</p>`);
+    res.end(`<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${s.setupTitle}</title><body style="font:18px/1.5 system-ui;margin:16px"><h1>${s.setupTitle}</h1>
+<p>${s.setupOnce}</p>
+<p>1. <a href="/ca.crt">${s.setupDownload}</a></p>
+<p>2. <b>Android:</b> ${s.setupAndroid}<br><b>iPhone:</b> ${s.setupIphone}</p>
+<p>3. ${s.setupCheck}<br>${s.setupCheckAndroid}</p>
+<p>4. ${s.setupCome}<br><a href="${url}/">${s.setupOpen}</a></p>
+<p><b>${s.setupHttps}</b> ${s.setupNoCode}</p>`);
   });
 }
 
@@ -159,7 +171,7 @@ const ORDER = { waiting: 0, busy: 1, idle: 2 };
 function toView(list) {
   return list.map(s => ({
     id: String(s.sessionId || ''),
-    name: String(s.name || path.basename(s.cwd || '') || 'adsız'),
+    name: String(s.name || path.basename(s.cwd || '') || '?'),
     folder: path.basename(s.cwd || ''),
     status: s.status || { blocked: 'waiting', working: 'busy' }[s.state] || 'idle',
     waitingFor: String(s.waitingFor || ''),
@@ -213,13 +225,13 @@ function parseMessages(jsonl) {
     else if (o.type === 'attachment' && o.attachment?.origin?.kind === 'human') [who, parts] = ['you', blocks(o.attachment.prompt)]; // sent mid-turn
     else if (o.type === 'assistant') [who, parts] = ['claude', blocks(o.message?.content)];
     else continue;
-    let text = withoutReminders(parts.map(b => b.type === 'text' ? b.text : b.type === 'image' ? '[görsel]' : b.type === 'tool_use' && b.name === 'AskUserQuestion' ? question(b.input) : '')
+    let text = withoutReminders(parts.map(b => b.type === 'text' ? b.text : b.type === 'image' ? '[🖼]' : b.type === 'tool_use' && b.name === 'AskUserQuestion' ? question(b.input) : '')
       .filter(Boolean).join('\n'))
       .replace(/<\/?(pasted_content|command-[a-z]+)[^<>]{0,200}>/g, '')
       .trim();
     if (!text) continue;
-    if (text.length > MAX_TEXT) text = `${text.slice(0, MAX_TEXT)}\n… (kısaltıldı)`;
-    out.push({ who, text, at: Date.parse(o.timestamp) || 0, ...(peer && { from: String(peer.name || 'başka oturum') }) });
+    if (text.length > MAX_TEXT) text = `${text.slice(0, MAX_TEXT)}\n…`;
+    out.push({ who, text, at: Date.parse(o.timestamp) || 0, ...(peer && { from: String(peer.name || '?') }) });
   }
   return out.slice(-MAX_MESSAGES);
 }
@@ -342,9 +354,9 @@ function guard(file) {
 // The guard needs hooks to run and `onFailure` to exist. Where it cannot be relied on, sending stays off.
 function whyNoSending(version, settings) {
   const [a, b, c] = (/(\d+)\.(\d+)\.(\d+)/.exec(version) || []).slice(1).map(Number);
-  if (a === undefined) return 'Claude Code sürümü okunamadı; mesaj gönderme açılmaz.';
-  if ((a - 2 || b - 1 || c - 295) < 0) return 'Claude Code 2.1.295 ya da yenisi gerekiyor.';
-  if (settings?.disableAllHooks) return 'Claude Code ayarlarında "disableAllHooks" açık; gönderim koruması çalışamaz.';
+  if (a === undefined) return 'versionUnknown';
+  if ((a - 2 || b - 1 || c - 295) < 0) return 'versionOld';
+  if (settings?.disableAllHooks) return 'hooksOff';
 }
 
 // Throws unless the run's output shows the exact text going to the exact address, and nothing else going anywhere.
@@ -361,10 +373,10 @@ function relayResult(stream, to, text) {
       const answer = typeof b.content === 'string' ? b.content : (b.content || []).map(c => c.text).join(' ');
       if (b.is_error || /"success"\s*:\s*false/.test(answer)) failure = answer;
       else if (sameSend(calls.get(b.tool_use_id).input, to, text)) sent = true;
-      else throw new Error('Aktarıcı metni ya da alıcıyı değiştirdi; bilgisayardan kontrol et.');
+      else throw problem('relayChanged');
     }
   }
-  if (!sent) throw new Error(`Claude mesajı iletmedi: ${(failure || said || 'cevap yok').slice(0, 200)}`);
+  if (!sent) throw problem('relayRefused', (failure || said || '-').slice(0, 200));
 }
 
 // A short `claude -p` run with no tools but session messaging, used for one message. The receiving session
@@ -378,7 +390,7 @@ function startRun(cwd, [program, ...first]) {
   const settings = JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'SendMessage', hooks: [hook] }] } });
   // `default`, whatever the person's own default mode is: this helper must never run with wider permissions.
   const child = spawn(program, [...first, '-p', '--model', 'haiku', '--permission-mode', 'default', '--tools', RELAY_TOOLS, '--allowedTools', RELAY_TOOLS,
-    '--strict-mcp-config', '--no-session-persistence', '--name', 'Telefon', '--system-prompt', RELAY_PROMPT,
+    '--strict-mcp-config', '--no-session-persistence', '--name', 'Phone', '--system-prompt', RELAY_PROMPT,
     '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--settings', settings], { cwd, windowsHide: true });
   const run = { child, file, fed: false, out: '', errors: '', judge: () => {} };
   const stop = () => { child.kill(); fs.rmSync(file, { force: true }); };
@@ -421,7 +433,7 @@ function relayer(cwd, bin = [claudeCommand()]) {
         run.child.on('close', () => clearTimeout(slow));
         run.judge = last => {
           try { relayResult(run.out, to, text); ok(); } catch (e) {
-            if (last) fail(!run.out && run.errors ? new Error(`claude çalışmadı: ${run.errors.trim().slice(0, 200)}`) : e);
+            if (last) fail(!run.out && run.errors ? problem('relayNoRun', run.errors.trim().slice(0, 200)) : e);
           }
         };
         fs.writeFileSync(run.file, JSON.stringify({ to, text }), { mode: 0o600 });
@@ -444,6 +456,7 @@ const FILES = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
+  '/strings.json': ['strings.json', 'application/json; charset=utf-8'],
   '/icon.svg': ['icon.svg', 'image/svg+xml'],
 };
 
@@ -456,7 +469,7 @@ function createHandler({ host, home, devices, getSessions, transcript, pair, log
       res.writeHead(status, { ...HEADERS, ...csp, 'content-type': type, ...extra });
       res.end(body);
     };
-    const refuse = (status, error) => reply(status, JSON.stringify({ error }));
+    const refuse = (status, key, detail) => reply(status, JSON.stringify({ error: say(language(req.headers['accept-language']), key, detail) }));
     const known = () => {
       const token = /(?:^|;\s*)ro=([\w-]+)/.exec(req.headers.cookie || '')?.[1];
       return !!token && devices.has(token);
@@ -517,20 +530,21 @@ function createHandler({ host, home, devices, getSessions, transcript, pair, log
         let id, text;
         try { ({ id, text } = JSON.parse(body)); } catch {}
         if (typeof id !== 'string' || typeof text !== 'string' || !text.trim() || text.length > MAX_TEXT) return reply(400);
-        if (delivering) return refuse(409, 'Önceki mesaj hâlâ gönderiliyor.');
+        if (delivering) return refuse(409, 'busySending');
         delivering = true;
         try {
           const list = await getSessions();
           const session = list.find(x => x.id && x.id === id);
           if (!session) return reply(404);
           const to = addressOf(session, list);
-          if (!to) return refuse(409, 'Bu oturum adıyla ayırt edilemiyor; bilgisayarda ona başka bir ad ver.');
+          if (!to) return refuse(409, 'ambiguous');
           await send.deliver(to, text.trim());
           log(`message sent to session ${id} (${text.length} characters)`); // the text itself is not logged
           reply(200);
         } catch (e) {
           log(`send failed: ${e.message}`);
-          refuse(502, e.message);
+          if (e.key) refuse(502, e.key, e.detail);
+          else reply(502, JSON.stringify({ error: e.message }));
         } finally {
           delivering = false;
         }
@@ -563,7 +577,7 @@ function unlockWithSudo() {
   const sudo = (args, stdio = 'inherit') => spawnSync('sudo', args, { stdio }).status === 0;
   sudo(['-k']);
   if (sudo(['-n', 'true'], 'ignore')) {
-    console.log('Uyarı: sudo parola sormuyor, yani açılış kilidi yok. Yalnız izlenir; mesaj gönderme açılmaz.');
+    console.log(t('sudoOpen'));
     return 'no lock';
   }
   const ok = sudo(['-v']);
@@ -571,7 +585,6 @@ function unlockWithSudo() {
   return ok;
 }
 
-const KEYS = '[m] mesaj aç/kapat   [k] yeni karekod   [i] ilk kez bağlanan telefon   [u] telefonları unut   [q] çık';
 
 function main([command, argument]) {
   if (command === 'guard') return guard(argument);
@@ -579,28 +592,28 @@ function main([command, argument]) {
   const f = n => path.join(dir, n);
   if (command === 'reset') {
     fs.rmSync(dir, { recursive: true, force: true });
-    return console.log('Sertifika, ayarlar ve kayıtlar silindi. Telefondaki eski sertifikayı da kaldır.');
+    return console.log(t('resetDone'));
   }
   const app = command === 'app';
   if (!app && !(process.platform === 'linux' && process.stdin.isTTY && process.stdout.isTTY))
-    return console.error('Mac ve Windows\'ta uygulamayı kullan; Linux\'ta bu komutu bir terminalde çalıştır.');
+    return console.error(t('wrongSystem'));
   const panel = !app;
   // The app and the tray read one JSON object per line; a person reads text. Codes never go to the log.
   const emit = (event, then) => process.stdout.write(app ? `${JSON.stringify(event)}\n`
-    : event.type === 'qr' ? `\n${qrText(event.rows)}\nTelefonda: ${event.address}\nEşleştirme kodu: ${event.code}  (${CODE_MINUTES} dakika, tek kullanım; yalnız https:// sayfasına yaz)\n${event.fingerprint ? `Sertifika parmak izi (SHA-256):\n${event.fingerprint}\n` : ''}${KEYS}\n\n`
+    : event.type === 'qr' ? `\n${qrText(event.rows)}\n${t('panelQr', event.address, event.code, CODE_MINUTES)}\n${event.fingerprint ? `${t('panelFp')}\n${event.fingerprint}\n` : ''}${t('keys')}\n\n`
       : `${event.text}\n`, then);
   const lock = panel && unlockWithSudo();
-  if (panel && !lock) return console.error('Kilit açılmadı.');
+  if (panel && !lock) return console.error(t('lockFailed'));
   // `rooted`: a phone has connected over HTTPS, so it has the certificate. A new root undoes that.
   const wanted = localName();
   try {
     if (ensureCA(dir, wanted)) fs.rmSync(f('rooted'), { force: true });
   } catch (e) {
-    const text = e.code === 'ENOENT' ? 'openssl bulunamadı. Windows\'ta "Git for Windows" kur.' : `Sertifika üretilemedi: ${e.message.slice(0, 200)}`;
+    const text = e.code === 'ENOENT' ? t('openssl') : t('certFailed', e.message.slice(0, 200));
     return emit({ type: 'error', text }, () => process.exit(1));
   }
   const name = wanted && caName(dir) === wanted ? wanted : '';
-  const warning = wanted && !name ? 'Bilgisayarın adı değişmiş; IP adresiyle çalışıyorum. Yeni sertifika için: node server.js reset' : undefined;
+  const warning = wanted && !name ? t('nameChanged') : undefined;
   const log = line => {
     const entry = `${new Date().toISOString()} ${line}`;
     fs.appendFileSync(f('log'), entry + '\n', { mode: 0o600 });
@@ -631,11 +644,11 @@ function main([command, argument]) {
       setup = setupServer(dir, current.url);
       setup.on('error', e => {
         log(`setup page: ${e.message}`);
-        emit({ type: 'error', text: `İlk kurulum sayfası açılamadı: ${SETUP_PORT} bağlantı noktası kullanılamıyor.` });
+        emit({ type: 'error', text: t('setupPortBusy', SETUP_PORT) });
       });
       setup.listen(SETUP_PORT, current.ip);
     }
-    expiry = setTimeout(() => { endPairing(); emit({ type: 'expired', text: 'Karekodun süresi doldu.' }); }, CODE_MINUTES * 60000);
+    expiry = setTimeout(() => { endPairing(); emit({ type: 'expired', text: t('codeExpired') }); }, CODE_MINUTES * 60000);
     const link = first ? `${address}/` : `${address}/#k=${code.code}`;
     const fingerprint = first ? new crypto.X509Certificate(fs.readFileSync(f('ca.crt'))).fingerprint256.replace(/((?:..:){8})/g, '$1\n') : undefined;
     emit({ type: 'qr', address, code: code.code, link, first, fingerprint, warning: warnings(), rows: qrRows(link) });
@@ -645,14 +658,14 @@ function main([command, argument]) {
       if (!code?.use(given, from)) return false;
       fs.writeFileSync(f('rooted'), '');
       endPairing();
-      emit({ type: 'paired', text: 'Telefon bağlandı.' });
+      emit({ type: 'paired', text: t('phoneConnected') });
       return true;
     },
   };
   const relays = relayer(dir);
   const send = { allowed: () => sending, deliver: (to, text) => relays.deliver(to, text) };
   const cannotSend = () => {
-    if (lock === 'no lock') return 'Bu bilgisayarda açılış kilidi yok; mesaj gönderme açılmaz.';
+    if (lock === 'no lock') return 'noLock';
     let version = '', settings;
     try { version = String(execFileSync(claudeCommand(), ['--version'], { timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })); } catch {}
     try { settings = JSON.parse(fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf8')); } catch {}
@@ -660,7 +673,7 @@ function main([command, argument]) {
   };
   // Once switched on it stays on, across restarts, until switched off.
   const setSending = on => {
-    const why = on ? cannotSend() : undefined;
+    const reason = on ? cannotSend() : undefined, why = reason && t(reason);
     sending = on && !why;
     refusal = why;
     if (sending) { fs.writeFileSync(f('send-allowed'), ''); relays.on(); }
@@ -668,8 +681,8 @@ function main([command, argument]) {
       fs.rmSync(f('send-allowed'), { force: true }); // a refused switch must not turn itself on later
       relays.off();
     }
-    log(why ? `send refused: ${why}` : on ? 'send on' : 'send off');
-    emit({ type: 'send', on: sending, why, text: `Mesaj gönderme: ${sending ? 'AÇIK' : 'kapalı'}${why ? ` (${why})` : ''}` });
+    log(reason ? `send refused: ${reason}` : on ? 'send on' : 'send off');
+    emit({ type: 'send', on: sending, why, text: `${t(sending ? 'sendOn' : 'sendOff')}${why ? ` (${why})` : ''}` });
   };
 
   const forget = () => {
@@ -684,9 +697,9 @@ function main([command, argument]) {
     const server = https.createServer(serverCert(dir, ip, name), createHandler({ host: [`${ip}:${PORT}`, home], home, devices, getSessions, transcript, pair, log, send }));
     current = { ip, url, server };
     server.on('error', e => {
-      if (e.code === 'EADDRINUSE') return emit({ type: 'error', text: 'Başka bir Remote Office zaten çalışıyor.' }, () => process.exit(1));
+      if (e.code === 'EADDRINUSE') return emit({ type: 'error', text: t('already') }, () => process.exit(1));
       log(`cannot listen on ${url}: ${e.code}`);
-      if (complained !== e.code) emit({ type: 'error', text: `${PORT} bağlantı noktası açılamadı (${e.code}). Yeniden deneniyor.` });
+      if (complained !== e.code) emit({ type: 'error', text: t('portFailed', PORT, e.code) });
       complained = e.code;
       current = undefined; // try again on the next tick
     });
@@ -694,7 +707,7 @@ function main([command, argument]) {
       current.listening = true;
       log(`listening on ${url}`);
       // a remembered phone finds the name by itself: no QR code in the person's way
-      if (name && devices.size() && fs.existsSync(f('rooted'))) emit({ type: 'ready', address: `https://${home}`, phones: devices.size(), warning: warnings(), text: `Hazır. Kayıtlı telefon bağlanabilir: https://${home}` });
+      if (name && devices.size() && fs.existsSync(f('rooted'))) emit({ type: 'ready', address: `https://${home}`, phones: devices.size(), warning: warnings(), text: t('readyPanel', `https://${home}`) });
       else offer();
     });
   };
@@ -732,8 +745,8 @@ function main([command, argument]) {
   setSending(fs.existsSync(f('send-allowed')));
   tick();
   setInterval(tick, 5000);
-  if (!current) emit({ type: 'error', text: 'Yerel ağ yok; bağlanınca kendiliğinden başlayacak.' });
+  if (!current) emit({ type: 'error', text: t('noNetwork') });
 }
 
 if (require.main === module) main(process.argv.slice(2));
-module.exports = { localName, lanAddress, findOpenssl, claudeCommand, ensureCA, serverCert, toView, pairing, deviceStore, createHandler, readSessions, parseMessages, transcriptStore, addressOf, relayResult, relayer, qrRows, qrText, whyNoSending };
+module.exports = { language, setupServer, localName, lanAddress, findOpenssl, claudeCommand, ensureCA, serverCert, toView, pairing, deviceStore, createHandler, readSessions, parseMessages, transcriptStore, addressOf, relayResult, relayer, qrRows, qrText, whyNoSending };

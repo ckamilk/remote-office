@@ -33,7 +33,7 @@ cat > "$plist" <<'EOF'
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSUIElement</key><true/>
-  <key>NSLocalNetworkUsageDescription</key><string>Telefonun bu Mac'e yerel ağdan bağlanması için.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>So that your phone can connect to this Mac over the local network.</string>
 </dict></plist>
 EOF
 plutil -insert RONode -string "$node" "$plist"

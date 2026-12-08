@@ -9,12 +9,17 @@ trap {
     exit 1
 }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+# the computer's language if it is one of ours, else English: the same texts the phone page uses
+$all = Get-Content (Join-Path (Split-Path $PSScriptRoot) 'public\strings.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$lang = (Get-UICulture).TwoLetterISOLanguageName
+if (-not $all.$lang) { $lang = 'en' }
+function T($key, $value) { $all.$lang.$key.Replace('{0}', "$value") }
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 if (-not $SelfTest) {
     $why = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$PSScriptRoot\unlock.ps1"
     if ($LASTEXITCODE -ne 0) {
-        [void][System.Windows.Forms.MessageBox]::Show("Kilit açılmadı. Windows Hello (PIN ya da parmak izi) kurulu olmalı.`n$why", 'Remote Office')
+        [void][System.Windows.Forms.MessageBox]::Show("$(T 'lockFailedWin')`n$why", 'Remote Office')
         exit 1
     }
 }
@@ -36,7 +41,7 @@ $panel.Padding = New-Object System.Windows.Forms.Padding 16
 $status = New-Object System.Windows.Forms.Label
 $status.AutoSize = $true
 $status.MaximumSize = New-Object System.Drawing.Size 320, 0
-$status.Text = 'Başlıyor…'
+$status.Text = T 'starting'
 $picture = New-Object System.Windows.Forms.PictureBox
 $picture.Size = New-Object System.Drawing.Size 300, 300
 $picture.SizeMode = 'Zoom'
@@ -44,13 +49,13 @@ $picture.Visible = $false
 $address = New-Object System.Windows.Forms.Label
 $address.AutoSize = $true
 $again = New-Object System.Windows.Forms.Button
-$again.Text = 'Yeni karekod'
+$again.Text = T 'newCode'
 $again.AutoSize = $true
 $firstButton = New-Object System.Windows.Forms.Button
-$firstButton.Text = 'Telefon ilk kez bağlanıyor'
+$firstButton.Text = T 'firstPhone'
 $firstButton.AutoSize = $true
 $sendBox = New-Object System.Windows.Forms.CheckBox
-$sendBox.Text = 'Telefondan mesaj göndermeye izin ver'
+$sendBox.Text = T 'allowSend'
 $sendBox.AutoSize = $true
 $sendBox.AutoCheck = $false # the server says what the state is
 $panel.Controls.AddRange(@($status, $picture, $address, $again, $firstButton, $sendBox))
@@ -68,15 +73,15 @@ $tray = New-Object System.Windows.Forms.NotifyIcon
 $tray.Icon = [System.Drawing.Icon]::FromHandle($bitmap.GetHicon())
 $tray.Text = 'Remote Office'
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
-$state = $menu.Items.Add('Telefon bekleniyor')
+$state = $menu.Items.Add((T 'waitingPhone'))
 $state.Enabled = $false
 [void]$menu.Items.Add('-')
-$sendItem = $menu.Items.Add('Telefondan mesaj gönderme')
-$codeItem = $menu.Items.Add('Karekodu göster')
-$firstItem = $menu.Items.Add('Telefon ilk kez bağlanıyor')
-$forgetItem = $menu.Items.Add('Telefonları unut')
+$sendItem = $menu.Items.Add((T 'menuSend'))
+$codeItem = $menu.Items.Add((T 'showCode'))
+$firstItem = $menu.Items.Add((T 'firstPhone'))
+$forgetItem = $menu.Items.Add((T 'forget'))
 [void]$menu.Items.Add('-')
-$quitItem = $menu.Items.Add("Remote Office'ten Çık")
+$quitItem = $menu.Items.Add((T 'quit'))
 $tray.ContextMenuStrip = $menu
 $tray.Visible = $true
 # a left click opens the same menu as a right click
@@ -91,6 +96,7 @@ $start.UseShellExecute = $false
 $start.RedirectStandardInput = $true
 $start.RedirectStandardOutput = $true
 $start.CreateNoWindow = $true
+$start.EnvironmentVariables['RO_LANG'] = $lang
 $start.StandardOutputEncoding = [System.Text.Encoding]::UTF8
 $server = [System.Diagnostics.Process]::Start($start)
 
@@ -134,16 +140,16 @@ function Receive($line) {
     switch ($message.type) {
         'qr' { # also after an address change: the phone must scan again
             $script:failed = $false
-            $title = if ($message.first) { 'Okut, sertifikayı kur; kodu yalnız https:// sayfasına yaz' } else { 'Telefon kamerasıyla okut' }
-            $state.Text = 'Telefon bekleniyor'
-            $below = "{0}`nKod: {1}" -f $message.address, $message.code
-            if ($message.fingerprint) { $below += "`nSertifika parmak izi (telefondakiyle aynı olmalı):`n$($message.fingerprint)" }
+            $title = if ($message.first) { T 'scanFirst' } else { T 'scan' }
+            $state.Text = T 'waitingPhone'
+            $below = "$($message.address)`n$(T 'code' $message.code)"
+            if ($message.fingerprint) { $below += "`n$(T 'fingerprint')`n$($message.fingerprint)" }
             Set-View $title (New-CodeImage $message.rows) $below
             Open-Window
         }
         'paired' {
-            $state.Text = 'Telefon bağlı'
-            Set-View 'Telefon bağlandı. Saatin yanındaki simgedeyim.' $null ''
+            $state.Text = T 'connected'
+            Set-View (T 'inTray') $null ''
             $hide.Start()
         }
         'send' {
@@ -153,12 +159,12 @@ function Receive($line) {
             if ($message.why) { Set-View $message.why $null ''; Open-Window }
         }
         'expired' {
-            $state.Text = 'Karekodun süresi doldu'
-            Set-View "$($message.text) ""Yeni karekod""a bas." $null ''
+            $state.Text = T 'codeExpired'
+            Set-View (T 'codeExpiredNew') $null ''
         }
         'error' {
             $script:failed = $true
-            $state.Text = 'Sorun var'
+            $state.Text = T 'problem'
             Set-View $message.text $null ''
             Open-Window
         }
@@ -179,12 +185,12 @@ $firstButton.add_Click({ Tell 'first' })
 $firstItem.add_Click({ Tell 'first'; Open-Window })
 $forgetItem.add_Click({ Tell 'forget'; Open-Window })
 $quitItem.add_Click({ Stop-All; [System.Windows.Forms.Application]::Exit() })
-# closing the window only hides it; "Çık" in the icon's menu stops everything
+# closing the window only hides it; "Quit" in the icon's menu stops everything
 $form.add_FormClosing({ param($sender, $closing) if (-not $script:quitting -and $closing.CloseReason -eq 'UserClosing') { $closing.Cancel = $true; $form.Hide() } })
 
 $hide = New-Object System.Windows.Forms.Timer
 $hide.Interval = 3000
-$hide.add_Tick({ $hide.Stop(); if ($state.Text -eq 'Telefon bağlı') { $form.Hide() } })
+$hide.add_Tick({ $hide.Stop(); if ($state.Text -eq (T 'connected')) { $form.Hide() } })
 
 if ($SelfTest) {
     $seen = @{}
@@ -209,7 +215,7 @@ $reader.add_Tick({
         $line = $script:pending.Result
         if ($null -eq $line) {
             $script:pending = $null
-            if (-not $script:failed) { $state.Text = 'Sorun var'; Set-View 'Sunucu durdu. Uygulamayı kapatıp yeniden aç.' $null ''; Open-Window }
+            if (-not $script:failed) { $state.Text = T 'problem'; Set-View (T 'serverStopped') $null ''; Open-Window }
             break
         }
         $script:pending = $server.StandardOutput.ReadLineAsync()
