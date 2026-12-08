@@ -157,13 +157,18 @@ function setupServer(dir, url) {
     const lang = language(req.headers['accept-language']), s = STRINGS[lang]; // our own texts, never the request's
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(`<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${s.setupTitle}</title><body style="font:18px/1.5 system-ui;margin:16px"><h1>${s.setupTitle}</h1>
+<meta name="color-scheme" content="light dark"><title>${s.setupTitle}</title>
+<style>body{font:17px/1.5 system-ui,sans-serif;margin:0 auto;padding:16px;max-width:36rem}h1{font-size:1.4rem}
+a.go{display:block;text-align:center;padding:14px;border-radius:12px;background:#3b3fb8;color:#fff;font-weight:600;text-decoration:none}
+p{margin:0 0 18px}.warn{padding:12px;border-radius:12px;background:#fff1d6;color:#5a3300}
+@media (prefers-color-scheme:dark){.warn{background:#3a2a0c;color:#ffd896}}</style>
+<body><h1>${s.setupTitle}</h1>
 <p>${s.setupOnce}</p>
-<p>1. <a href="/ca.crt">${s.setupDownload}</a></p>
+<p>1.</p><p><a class="go" href="/ca.crt">${s.setupDownload}</a></p>
 <p>2. <b>Android:</b> ${s.setupAndroid}<br><b>iPhone:</b> ${s.setupIphone}</p>
 <p>3. ${s.setupCheck}<br>${s.setupCheckAndroid}</p>
-<p>4. ${s.setupCome}<br><a href="${url}/">${s.setupOpen}</a></p>
-<p><b>${s.setupHttps}</b> ${s.setupNoCode}</p>`);
+<p>4. ${s.setupCome}</p><p><a class="go" href="${url}/">${s.setupOpen}</a></p>
+<p class="warn"><b>${s.setupHttps}</b> ${s.setupNoCode}</p>`);
   });
 }
 
@@ -460,6 +465,9 @@ const FILES = {
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
   '/strings.json': ['strings.json', 'application/json; charset=utf-8'],
   '/icon.svg': ['icon.svg', 'image/svg+xml'],
+  '/icon-180.png': ['icon-180.png', 'image/png'],
+  '/icon-192.png': ['icon-192.png', 'image/png'],
+  '/icon-512.png': ['icon-512.png', 'image/png'],
 };
 
 function createHandler({ host, home, devices, getSessions, transcript, pair, log, send = { allowed: () => false } }) {

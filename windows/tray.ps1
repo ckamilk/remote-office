@@ -48,6 +48,7 @@ $picture.SizeMode = 'Zoom'
 $picture.Visible = $false
 $address = New-Object System.Windows.Forms.Label
 $address.AutoSize = $true
+$address.MaximumSize = New-Object System.Drawing.Size 320, 0
 $again = New-Object System.Windows.Forms.Button
 $again.Text = T 'newCode'
 $again.AutoSize = $true
@@ -57,9 +58,11 @@ $firstButton.AutoSize = $true
 $sendBox = New-Object System.Windows.Forms.CheckBox
 $sendBox.Text = T 'allowSend'
 $sendBox.AutoSize = $true
+$sendBox.MaximumSize = New-Object System.Drawing.Size 320, 0
 $sendBox.AutoCheck = $false # the server says what the state is
 $panel.Controls.AddRange(@($status, $picture, $address, $again, $firstButton, $sendBox))
 $form.Controls.Add($panel)
+if ($lang -eq 'ar') { $form.RightToLeft = 'Yes'; $form.RightToLeftLayout = $true }
 
 # --- the icon by the clock ---
 $bitmap = New-Object System.Drawing.Bitmap 32, 32
