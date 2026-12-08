@@ -1,0 +1,60 @@
+# Güvenlik tasarımı
+
+## Bugünkü sürüm (yerel ağ; izleme, isteğe bağlı mesaj)
+
+**Yalnız uygulama çalışırken.** Açılış kilidi: Mac'te Touch ID ya da parola, Windows'ta Windows Hello, Linux'ta `sudo` parolası. Telefon bağlanınca pencere gizlenir; uygulama menü çubuğunda (Windows'ta saatin yanında) kalır. **Kapatma anahtarı o simgedeki "Çık"** (Linux'ta `q`); pencereyi kapatmak durdurmaz. Açılışta kendiliğinden başlama yoktur. Telefonun anahtarı yalnız bellekte durur: her açılışta karekod yeniden okutulur.
+
+**Telefona giden:** oturum adı, klasör adı, durum ve açık oturumların son 40 mesajı (mesaj başına en çok 4000 karakter). Araç komutları ve çıktıları ayrıca gönderilmez; mesajların içine yazılmış her şey görünür.
+
+**Mesaj gönderme** (ilk kurulumda kapalıdır; **bir kez açılınca sen kapatana kadar açık kalır**, yeniden açılışta da)
+- Metin, yalnız mesajlaşma araçları (`SendMessage`, `ListAgents`) olan küçük bir `claude -p` oturumuyla iletilir; her oturum tek mesaj için kullanılır. Bu iki araç ona önceden izinlidir: her mesajda ayrıca onay sorulmaz.
+- Alıcı bunu **başka oturumdan gelen mesaj** olarak görür: izin penceresini cevaplayamaz, izin sayılmaz. Metne "kullanıcıdan" gibi bir ek konmaz.
+- Mesaj izni açıkken bir sonraki aktarıcı hazır bekler (hız için). Ona eklediğimiz bir hook, o anda telefondan yazılan metin ve alıcı dışındaki her gönderimi engeller. Hook çalışamazsa gönderim yine engellenir (`onFailure: block`; **Claude Code 2.1.295 ya da yenisi gerekir**, eskisinde bu güvence yoktur).
+- Karşılaştırma için metin, gönderim süresince `~/.remote-office/message-*.json` dosyasında durur, sonra silinir.
+- Senin Claude Code ayarların (yasak kuralları, hook'lar) bu aktarıcıya da uygulanır; atlanmaz. İzin modu her zaman `default`'tur, kendi varsayılanın bypass olsa bile.
+- **Asıl risk:** uygulama çalışırken ve mesaj izni açıkken kilidi açık telefonu ele geçiren, auto modda çalışan oturumlara iş yaptırabilir.
+- Bilgisayarda senin adına çalışan bir süreç (bir Claude oturumu da) bu araçla yeni yetki kazanmaz; `claude` zaten elindedir.
+- Telefondan **onay verme yoktur**: bunun güvenli yolu sabit bir ad ister.
+
+**Bağlantı**
+- Yalnız bilgisayarın özel ağ adresinde; HTTPS; yanlış `Host` ve başka siteden gelen istek reddedilir.
+- Eşleştirme kodu: 8 haneli, 10 dakika, tek kullanım, 5 deneme; yalnız ekranda, diske yazılmaz.
+- Sertifika: telefona bir kök kurulur, kökün anahtarı hemen silinir. Bilgisayarda kalan imza anahtarı yalnız özel ağ adresleri için sertifika üretebilir (`openssl` doğrulamasıyla sınandı, telefonda sınanmadı). Bilgisayardaki herhangi bir süreç onu okuyup yerel adresleri taklit edebilir.
+- İlk kurulumda kök sertifika düz HTTP ile gider: yalnız kendi ağında kur.
+- Açılış kilidi bir "başında mısın" kontrolüdür; bilgisayarda senin adına çalışan bir süreç sunucuyu kilitsiz de başlatabilir ya da kodu değiştirebilir.
+- **Çalınan telefon:** simgeden "Çık" de (telefonun anahtarı silinir), mesaj iznini kapat; sertifikayı da yenilemek için `node server.js reset`.
+
+Windows ve Linux tarafı gerçek bir bilgisayarda henüz denenmedi.
+
+Aşağıdaki kurallar yalnız **onay** özelliği içindir; yazılmadı.
+
+## Tehdit
+1. Aynı ağdaki yabancı.
+2. Çalınan telefon.
+3. **Mac'teki Claude oturumu ya da ajanı.** Servisle aynı kullanıcıyla çalışır: dosyalarını okur, değiştirir, yerel adrese istek atar.
+
+## Kesin kural: Claude kendini onaylayamaz
+Komut ve onay ancak üç şart birlikte sağlanırsa yapılır:
+
+1. **İmza anahtarı yalnız telefonda, iki imza birlikte.** (a) Tarayıcıda dışarı alınamayan, eşitlenmeyen cihaz anahtarı; parmak izi sormaz. (b) Parmak izi ya da yüz isteyen passkey; iPhone'da iCloud ile eşitlenir, o yüzden tek başına yetmez. Mac'te yalnız açık anahtarlar durur. İmza; istek kimliği, komutun tamamının özeti ve son kullanma anını kapsar; bir kez geçer.
+2. **Doğrulayan Claude'un dokunamayacağı yerde.** Doğrulayıcı, açık anahtar ve hook kaydı root'a ait (managed settings, senin `sudo` parolanla bir kez kurulur). Hook yine senin kullanıcınla çalışır, ama dosyalarını o kullanıcı değiştiremez: kabuk açılmaz, tam yollar, temiz ortam (`env -i`), çalıştırıcı ve tüm üst klasörler root'a ait.
+3. **Telefondaki ekranı yalnız root servisi sunabilir.** HTTPS özel anahtarını Claude'un kullanıcısı okuyamaz. Yoksa ajan sahte sayfa sunup "ls" gösterirken başka komutu imzalatabilir. Araya kullanıcının değiştirebileceği bir vekil (proxy) konmaz.
+
+Biri sağlanamazsa **komut ve onay özelliği yapılmaz**, araç salt izleme kalır. `sudo` parolasız çalışıyorsa da yapılmaz.
+
+**Sınır:** izin sormadan çalışan (bypass) ya da root yetkisi olan bir oturumu hiçbir şey durduramaz; onun zaten onaya ihtiyacı yok. Verdiğimiz söz: bu araç ona yeni bir yol açmaz.
+
+## Önlemler
+| Konu | Önlem |
+|---|---|
+| Eşleştirme | Mac'te senin çalıştırdığın `sudo` komutu; 10 dakikalık tek kullanımlık kod; iki ekranda aynı parmak izi. |
+| Şifreleme | Yalnız HTTPS, izleme dahil. Eşleşmemiş cihaz hiçbir veri alamaz. |
+| İnternet | Varsayılan kapalı: yalnız yerel ağ; yönlendirme ve tünel yok. |
+| İkinci doğrulama | Her komut ve onayda parmak izi ya da yüz. |
+| Onay ekranı | Komutun tamamı görünür; sığmıyorsa telefondan onaylanamaz. "Hep izin ver" yok. |
+| Cevap yoksa | Karar verilmez; Mac'teki normal pencere kalır. Hata, asla "izin" sayılmaz. Terminalde hook pencereyi bekletiyorsa süre sınırı kısa tutulur. |
+| Kayıt | Kim, ne zaman, hangi komut, ne karar. Root'a ait, yalnız eklenir. |
+| Kapatma anahtarı | Telefonda "hepsini kapat"; Mac'te tek komut. Geri açmak `sudo` ister. |
+| Çalınan telefon | Mac'te tek komutla cihaz silinir; ekran kilidi ve parmak izi ayrıca korur. |
+| Yabancı | Anahtarsız istek reddedilir, deneme sayısı sınırlanır. |
+| Bildirim | Komut, dosya adı, konuşma içeriği taşımaz. |

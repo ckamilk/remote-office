@@ -1,0 +1,30 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test --test-timeout=60000 test.js
+      - name: Windows Hello plumbing and the tray, without a prompt
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $env:USERPROFILE = "$env:RUNNER_TEMP\ro"
+          $env:HOME = $env:USERPROFILE
+          $env:REMOTE_OFFICE_PORT = '23456'
+          New-Item -ItemType Directory -Force $env:USERPROFILE | Out-Null
+          powershell -NoProfile -STA -ExecutionPolicy RemoteSigned -File windows\unlock.ps1 -Probe
+          if ($LASTEXITCODE) { exit 1 }
+          powershell -NoProfile -STA -ExecutionPolicy RemoteSigned -File windows\tray.ps1 -SelfTest
+          if ($LASTEXITCODE) { exit 1 }
