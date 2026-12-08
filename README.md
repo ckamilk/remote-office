@@ -14,12 +14,12 @@ Read your Claude Code sessions on your phone and send them messages, over your l
 - Reading stays on your network. Sending needs the internet: each message is passed on by a small `claude -p` run, which counts against your Claude Code usage.
 
 ## Requirements
-Node 18+, Claude Code 2.1.295 or later, and a phone on the same network (the phone's own hotspot works). The phone needs no app. It opens a web page.
+Node 18+ (CI runs Node 22), Claude Code 2.1.295 or later, and a phone on the same network (the phone's own hotspot works). The phone needs no app. It opens a web page.
 
 The interface is available in English, Chinese, Hindi, Spanish, Arabic, French and Turkish. It follows the language of the phone and the computer, and uses English otherwise. Translations other than English and Turkish have not been checked by a native speaker.
 
 ## How far it is tested
-Daily use only on one Mac (macOS 27) with an Android phone. The code that Windows and Linux share with it has automated tests. The Windows tray and the Linux panel have not been tried on a real computer. iPhone has not been tried.
+Daily use only on one Mac (macOS 27) with an Android phone. The code that Windows and Linux share with it has automated tests. The Windows tray and the Linux panel have not been tried on a real computer. iPhone has not been tried. The fingerprint comparison step on the phone has not been walked through yet.
 
 ## Install
 ```bash
@@ -64,9 +64,9 @@ Telefondan Claude Code oturumlarını (terminal ve masaüstü) izle ve onlara me
 Arayüz 7 dilde (Türkçe, İngilizce, Çince, Hintçe, İspanyolca, Arapça, Fransızca). Telefonun ve bilgisayarın diline göre seçilir. Türkçe ve İngilizce dışındaki çeviriler anadili olan biri tarafından denetlenmedi.
 
 ### Gerekenler
-Node 18+, Claude Code 2.1.295 ya da yenisi, aynı ağda bir telefon (telefonun internet paylaşımı da olur). Telefona uygulama kurulmaz, web sayfası açılır (istersen "Ana ekrana ekle").
+Node 18+ (CI'da Node 22), Claude Code 2.1.295 ya da yenisi, aynı ağda bir telefon (telefonun internet paylaşımı da olur). Telefona uygulama kurulmaz, web sayfası açılır (istersen "Ana ekrana ekle").
 
-Günlük kullanım yalnız bir Mac ve Android telefonda denendi. Windows ve Linux gerçek bir bilgisayarda henüz denenmedi. iPhone da denenmedi.
+Günlük kullanım yalnız bir Mac ve Android telefonda denendi. Windows ve Linux gerçek bir bilgisayarda henüz denenmedi. iPhone da denenmedi. Telefonda parmak izini karşılaştırma adımı henüz baştan sona denenmedi.
 
 ### Başlat
 - **Mac:** `sh build-app.sh`, sonra `build/Remote Office.app` (istersen Uygulamalar'a sürükle).
