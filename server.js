@@ -136,7 +136,7 @@ authorityKeyIdentifier=keyid
 // Plain HTTP, only while a phone is being added, to hand over the public root certificate. Anyone able to
 // tamper with the network could change this page, so no pairing code goes through it (it is typed on the HTTPS
 // page), and the computer's screen shows the certificate's fingerprint to compare with the phone's.
-function setupServer(dir, url, other) {
+function setupServer(dir, url) {
   return http.createServer((req, res) => {
     if (req.url === '/ca.crt') {
       res.writeHead(200, { 'content-type': 'application/x-x509-ca-cert', 'content-disposition': 'attachment; filename="remote-office.crt"' });
@@ -149,8 +149,7 @@ function setupServer(dir, url, other) {
 <p>1. <a href="/ca.crt">Sertifikayı indir</a></p>
 <p>2. <b>Android:</b> Ayarlar'da "CA sertifikası" diye ara, indirilen remote-office.crt dosyasını kur.<br><b>iPhone:</b> Profili yükle, sonra Genel → Hakkında → Sertifika Güven Ayarları'ndan aç.</p>
 <p>3. <b>Kontrol et:</b> telefonda sertifikanın ayrıntılarındaki SHA-256 parmak izi, bilgisayar ekranındakiyle aynı olmalı.<br>Android: Ayarlar → "Güvenilen kimlik bilgileri" → Kullanıcı → Remote Office. Farklıysa sertifikayı sil ve devam etme.</p>
-<p>4. Bu sayfaya dön, <a href="${url}/">Remote Office'i aç</a> ve bilgisayardaki 8 haneli kodu yaz.<br><b>Kodu yalnız adresi https:// ile başlayan sayfaya yaz.</b> Bu sayfa kodu istemez.</p>
-${other ? `<p>Sayfa bulunamazsa <a href="${other}/">bu adresi dene</a> (ağ değişince bu adres de değişir).</p>` : ''}`);
+<p>4. Bu sayfaya dön, <a href="${url}/">Remote Office'i aç</a> ve bilgisayardaki 8 haneli kodu yaz.<br><b>Kodu yalnız https:// sayfasına yaz; adres çubuğunda "Güvenli değil" yazıyorsa yazma.</b> Bu sayfa kodu istemez.</p>`);
   });
 }
 
@@ -448,12 +447,13 @@ const FILES = {
   '/icon.svg': ['icon.svg', 'image/svg+xml'],
 };
 
-function createHandler({ host, devices, getSessions, transcript, pair, log, send = { allowed: () => false } }) {
+function createHandler({ host, home, devices, getSessions, transcript, pair, log, send = { allowed: () => false } }) {
   let delivering = false;
   const refused = new Set(), hosts = [].concat(host); // the name and the address are both this computer
   return (req, res) => {
     const reply = (status, body = '{}', type = 'application/json', extra = {}) => {
-      res.writeHead(status, { ...HEADERS, 'content-type': type, ...extra });
+      const csp = home ? { 'content-security-policy': `${HEADERS['content-security-policy']}; connect-src 'self' https://${home}` } : {};
+      res.writeHead(status, { ...HEADERS, ...csp, 'content-type': type, ...extra });
       res.end(body);
     };
     const refuse = (status, error) => reply(status, JSON.stringify({ error }));
@@ -474,6 +474,8 @@ function createHandler({ host, devices, getSessions, transcript, pair, log, send
       const [name, type] = FILES[req.url];
       return reply(200, fs.readFileSync(path.join(__dirname, 'public', name)), type);
     }
+    // where the page should move to, if the phone can find the name (it is in the certificate for all to see)
+    if (req.method === 'GET' && req.url === '/api/home') return reply(200, JSON.stringify({ url: home && at !== home ? `https://${home}` : null }));
     let url;
     try { url = new URL(req.url, 'https://local'); } catch { return reply(400); } // `//` alone throws
     if (req.method === 'GET' && (url.pathname === '/api/sessions' || url.pathname === '/api/messages')) {
@@ -585,7 +587,7 @@ function main([command, argument]) {
   const panel = !app;
   // The app and the tray read one JSON object per line; a person reads text. Codes never go to the log.
   const emit = (event, then) => process.stdout.write(app ? `${JSON.stringify(event)}\n`
-    : event.type === 'qr' ? `\n${qrText(event.rows)}\nTelefonda: ${event.address}\nEşleştirme kodu: ${event.code}  (${CODE_MINUTES} dakika, tek kullanım)\n${event.fingerprint ? `Sertifika parmak izi (SHA-256):\n${event.fingerprint}\n` : ''}${KEYS}\n\n`
+    : event.type === 'qr' ? `\n${qrText(event.rows)}\nTelefonda: ${event.address}\nEşleştirme kodu: ${event.code}  (${CODE_MINUTES} dakika, tek kullanım; yalnız https:// sayfasına yaz)\n${event.fingerprint ? `Sertifika parmak izi (SHA-256):\n${event.fingerprint}\n` : ''}${KEYS}\n\n`
       : `${event.text}\n`, then);
   const lock = panel && unlockWithSudo();
   if (panel && !lock) return console.error('Kilit açılmadı.');
@@ -626,7 +628,7 @@ function main([command, argument]) {
     code = pairing();
     const address = first ? `http://${current.ip}:${SETUP_PORT}` : current.url;
     if (first) {
-      setup = setupServer(dir, current.url, current.other);
+      setup = setupServer(dir, current.url);
       setup.on('error', e => {
         log(`setup page: ${e.message}`);
         emit({ type: 'error', text: `İlk kurulum sayfası açılamadı: ${SETUP_PORT} bağlantı noktası kullanılamıyor.` });
@@ -636,7 +638,7 @@ function main([command, argument]) {
     expiry = setTimeout(() => { endPairing(); emit({ type: 'expired', text: 'Karekodun süresi doldu.' }); }, CODE_MINUTES * 60000);
     const link = first ? `${address}/` : `${address}/#k=${code.code}`;
     const fingerprint = first ? new crypto.X509Certificate(fs.readFileSync(f('ca.crt'))).fingerprint256.replace(/((?:..:){8})/g, '$1\n') : undefined;
-    emit({ type: 'qr', address, code: code.code, link, first, fingerprint, other: first ? undefined : current.other, warning: warnings(), rows: qrRows(link) });
+    emit({ type: 'qr', address, code: code.code, link, first, fingerprint, warning: warnings(), rows: qrRows(link) });
   };
   const pair = {
     use(given, from) {
@@ -677,10 +679,10 @@ function main([command, argument]) {
   };
 
   const start = ip => {
-    const hosts = [name, ip].filter(Boolean).map(h => `${h}:${PORT}`);
-    const [url, other] = hosts.map(h => `https://${h}`);
-    const server = https.createServer(serverCert(dir, ip, name), createHandler({ host: hosts, devices, getSessions, transcript, pair, log, send }));
-    current = { ip, url, other, server };
+    // QR codes carry the address, which every phone finds; the page then moves to the name where it can
+    const url = `https://${ip}:${PORT}`, home = name ? `${name}:${PORT}` : undefined;
+    const server = https.createServer(serverCert(dir, ip, name), createHandler({ host: [`${ip}:${PORT}`, home], home, devices, getSessions, transcript, pair, log, send }));
+    current = { ip, url, server };
     server.on('error', e => {
       if (e.code === 'EADDRINUSE') return emit({ type: 'error', text: 'Başka bir Remote Office zaten çalışıyor.' }, () => process.exit(1));
       log(`cannot listen on ${url}: ${e.code}`);
@@ -692,7 +694,7 @@ function main([command, argument]) {
       current.listening = true;
       log(`listening on ${url}`);
       // a remembered phone finds the name by itself: no QR code in the person's way
-      if (name && devices.size() && fs.existsSync(f('rooted'))) emit({ type: 'ready', address: url, other, warning: warnings(), text: `Hazır. Kayıtlı telefon bağlanabilir: ${url}` });
+      if (name && devices.size() && fs.existsSync(f('rooted'))) emit({ type: 'ready', address: `https://${home}`, phones: devices.size(), warning: warnings(), text: `Hazır. Kayıtlı telefon bağlanabilir: https://${home}` });
       else offer();
     });
   };

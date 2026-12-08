@@ -179,7 +179,7 @@ test('sessions are only readable by a paired phone, on the expected host', async
   const sent = [];
   let allowed = false, deliver = async (to, text) => { sent.push([to, text]); };
   const server = http.createServer(createHandler({
-    host: ['box:1', 'box.local:1'], devices, pair, log: () => {}, getSessions: async () => [{ id: 'a', name: 'fake', status: 'idle', local: { pid: 42, name: 'fake' } }],
+    host: ['box:1', 'box.local:1'], home: 'box.local:1', devices, pair, log: () => {}, getSessions: async () => [{ id: 'a', name: 'fake', status: 'idle', local: { pid: 42, name: 'fake' } }],
     transcript: () => ({ v: '7', at: 5, messages: [{ who: 'claude', text: 'hello\n  there' }] }),
     send: { allowed: () => allowed, deliver: (to, text) => deliver(to, text) },
   }));
@@ -201,6 +201,9 @@ test('sessions are only readable by a paired phone, on the expected host', async
   assert.equal((await call('/')).status, 200);
   assert.equal((await call('/', { headers: { host: 'Box.Local:1' } })).status, 200); // the name, however written
   assert.equal((await call('/', { headers: { host: 'other.local:1' } })).status, 421);
+  assert.match((await call('/')).headers['content-security-policy'], /connect-src 'self' https:\/\/box\.local:1$/);
+  assert.deepEqual(JSON.parse((await call('/api/home')).text), { url: 'https://box.local:1' });
+  assert.deepEqual(JSON.parse((await call('/api/home', { headers: { host: 'box.local:1' } })).text), { url: null });
   assert.equal((await call('/../server.js')).status, 404);
   assert.equal((await call('//')).status, 400); // used to throw and take the server down
   assert.equal((await call('//a:99999')).status, 400);
@@ -394,6 +397,30 @@ test('a paired phone stays paired across a restart, until forgotten', { skip: !l
   await run.next('qr');
   assert.equal((await call(name, '/api/sessions', { headers: { cookie } })).statusCode, 401);
   await run.stop();
+});
+
+test('the page moves to the name where the phone finds it, and pairs there; else it pairs where it is', async () => {
+  const run = async (home, found) => {
+    const asked = [], gone = [];
+    const element = () => ({ addEventListener() {}, replaceChildren() {}, hidden: false, value: '' });
+    const location = { hash: '#k=01234567', replace: url => gone.push(url) };
+    require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8'), {
+      location, AbortSignal, setTimeout, clearTimeout, encodeURIComponent, scrollTo() {}, addEventListener() {},
+      history: { replaceState() { location.hash = ''; } },
+      document: { getElementById: element, addEventListener() {}, createElement: element, hidden: true },
+      fetch: async url => {
+        asked.push(url);
+        if (url === '/api/home') return { json: async () => ({ url: home }) };
+        if (url.startsWith('https://') && !found) throw new Error('no such name');
+        return { ok: true, status: 200, json: async () => [] };
+      },
+    });
+    await new Promise(ok => setTimeout(ok, 50));
+    return { gone, paired: asked.includes('/api/pair') };
+  };
+  assert.deepEqual(await run('https://box.local:1', true), { gone: ['https://box.local:1/#k=01234567'], paired: false });
+  assert.deepEqual(await run('https://box.local:1', false), { gone: [], paired: true });
+  assert.deepEqual(await run(null, false), { gone: [], paired: true });
 });
 
 test('only what the person and Claude said is shown', t => {

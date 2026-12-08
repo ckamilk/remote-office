@@ -2,7 +2,7 @@
 
 ## Bugünkü sürüm (yerel ağ; izleme, isteğe bağlı mesaj)
 
-**Yalnız uygulama çalışırken.** Açılış kilidi: Mac'te Touch ID ya da parola, Windows'ta Windows Hello, Linux'ta `sudo` parolası. Telefon bağlanınca pencere gizlenir; uygulama menü çubuğunda (Windows'ta saatin yanında) kalır. **Kapatma anahtarı o simgedeki "Çık"** (Linux'ta `q`); pencereyi kapatmak durdurmaz. Açılışta kendiliğinden başlama yoktur. Eşleşen telefon **90 gün hatırlanır** (`~/.remote-office/devices.json` içinde yalnız anahtarın özeti durur): uygulama her açıldığında o telefon karekodsuz bağlanır.
+**Yalnız uygulama çalışırken.** Açılış kilidi: Mac'te Touch ID ya da parola, Windows'ta Windows Hello, Linux'ta `sudo` parolası. Telefon bağlanınca pencere gizlenir; uygulama menü çubuğunda (Windows'ta saatin yanında) kalır. **Kapatma anahtarı o simgedeki "Çık"** (Linux'ta `q`); pencereyi kapatmak durdurmaz. Açılışta kendiliğinden başlama yoktur. Eşleşen telefon **90 gün hatırlanır** (`~/.remote-office/devices.json` içinde yalnız anahtarın özeti durur): telefon aynı adresi açtığı sürece (Mac'te `.local` adı) uygulama yeniden açılınca karekodsuz bağlanır. Adres değişirse (Windows/Linux'ta yeni IP, internet paylaşımı) karekod yeniden okutulur.
 
 **Telefona giden:** oturum adı, klasör adı, durum ve açık oturumların son 40 mesajı (mesaj başına en çok 4000 karakter). Araç komutları ve çıktıları ayrıca gönderilmez; mesajların içine yazılmış her şey görünür.
 
@@ -17,9 +17,10 @@
 - Telefondan **onay verme yoktur**: bunun güvenli yolu sabit bir ad ister.
 
 **Bağlantı**
-- Yalnız bilgisayarın özel ağ adresinde dinler (Mac'te `.local` adıyla da çağrılır); HTTPS; yanlış `Host` ve başka siteden gelen istek reddedilir. Bilinen VPN bağdaştırıcıları atlanır; tanınmayan bir VPN adı elenmeyebilir.
+- Yalnız bilgisayarın özel ağ adresinde dinler (Mac'te `.local` adıyla da çağrılır; adresle açılan sayfa, ada TLS ile ulaşabiliyorsa oraya geçer); HTTPS; yanlış `Host` ve başka siteden gelen istek reddedilir. Bilinen VPN bağdaştırıcıları atlanır; tanınmayan bir VPN adı elenmeyebilir.
+- **Bu sayfada sertifika uyarısı çıkarsa devam etme:** aynı ağdaki biri `.local` adını taklit edebilir; uyarıyı geçersen telefonun anahtarı ona gidebilir.
 - Eşleştirme kodu: 8 haneli, 10 dakika, tek kullanım, adres başına 5 (toplam 40) deneme; yalnız ekranda, diske yazılmaz.
-- Sertifika: telefona bir kök kurulur, kökün anahtarı hemen silinir. Hem kök hem bilgisayarda kalan imza anahtarı yalnız özel ağ (IPv4) adresleri ve Mac'te bilgisayarın kendi `.local` adıyla sınırlıdır; imza anahtarı yalnız sunucu sertifikası verebilir, başka web adı veremez (`openssl` doğrulamasıyla sınandı, telefonda sınanmadı). Bilgisayardaki herhangi bir süreç imza anahtarını okuyup yerel adresleri taklit edebilir.
+- Sertifika: telefona bir kök kurulur, kökün anahtarı hemen silinir. Hem kök hem bilgisayarda kalan imza anahtarı yalnız özel ağ (IPv4) adresleri ve Mac'te bilgisayarın kendi `.local` adıyla (ve alt adlarıyla) sınırlıdır; imza anahtarı yalnız sunucu sertifikası verebilir, başka web adı veremez (`openssl` doğrulamasıyla sınandı, telefonda sınanmadı). Bilgisayardaki herhangi bir süreç imza anahtarını okuyup yerel adresleri taklit edebilir.
 - **İlk kurulum düz HTTP ile olur:** ağa müdahale edebilen biri sayfayı ve sertifikayı değiştirebilir. Bizim sayfamız eşleştirme kodu istemez; **kodu yalnız adresi `https://` ile başlayan sayfaya yaz** (değiştirilmiş bir sayfa isteyebilir). Bilgisayar ekranı sertifikanın parmak izini gösterir: **karşılaştır**, farklıysa sertifikayı sil. İlk kurulumu güvendiğin ağda yap.
 - Açılış kilidi bir "başında mısın" kontrolüdür; bilgisayarda senin adına çalışan bir süreç sunucuyu kilitsiz de başlatabilir, sertifikaları ya da kodu değiştirebilir. Bilgisayarın zaten ele geçirilmişse bu araç seni korumaz.
 - Linux'ta `sudo` parola sormuyorsa kilit yoktur: yalnız izlenir, mesaj gönderme açılmaz.

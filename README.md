@@ -30,9 +30,9 @@ cd remote-office
 
 On Windows use `git clone`; if you download a ZIP instead, unblock the two `.ps1` files (Properties > Unblock) or nothing will start.
 
-Then scan the QR code with the phone. The first time, the phone installs a certificate (once): compare its SHA-256 fingerprint with the one on the computer's screen, then type the 8-digit code, only on the page whose address starts with `https://`. A paired phone is remembered for 90 days ("Telefonları unut" in the menu, `u` on Linux, forgets all). On a Mac the address is the computer's `.local` name, so it stays when the network changes; this has been tried on one Wi-Fi network only, and where a phone cannot find the name (older Android, possibly a phone's own hotspot) use the IP address shown under the QR code. Windows and Linux use the IP address, which changes with the network. To stop, choose "Çık" in the icon's menu (Linux: press `q`).
+Then scan the QR code with the phone. The first time, the phone installs a certificate (once): compare its SHA-256 fingerprint with the one on the computer's screen, then type the 8-digit code, only on the page whose address starts with `https://`. A paired phone is remembered for 90 days ("Telefonları unut" in the menu, `u` on Linux, forgets all). On a Mac the QR code opens the IP address and the page then moves to the computer's `.local` name, which stays when the network changes, so a home-screen icon keeps working. The name has been found on one home Wi-Fi; on an Android phone's own hotspot it was **not** found: there, scan the QR code again (the saved icon will not open). Windows and Linux use the IP address, which changes with the network. To stop, choose "Çık" in the icon's menu (Linux: press `q`).
 
-**Read before using:** the phone installs a root certificate whose private key is deleted right away; the key that stays on the computer can only certify private network addresses and, on a Mac, the computer's own `.local` name. Anyone holding your unlocked phone while messaging is on can give work to your sessions. It relies on `claude agents --json` and on the undocumented transcript files, so a Claude Code update can break it. Details (in Turkish): [SECURITY.md](SECURITY.md).
+**Read before using:** the phone installs a root certificate whose private key is deleted right away; the key that stays on the computer can only certify private network addresses and, on a Mac, the computer's own `.local` name (and names under it). **If the phone ever shows a certificate warning for this page, do not continue past it.** If you installed an earlier version's certificate, delete it from the phone. Anyone holding your unlocked phone while messaging is on can give work to your sessions. It relies on `claude agents --json` and on the undocumented transcript files, so a Claude Code update can break it. Details (in Turkish): [SECURITY.md](SECURITY.md).
 
 Tests: `node --test test.js` · License: [MIT](LICENSE) · QR code library: [vendor/qrcode](vendor/qrcode/NOTICE.md)
 
@@ -58,8 +58,8 @@ Günlük kullanım yalnız bir Mac ve Android telefonda denendi. **Windows ve Li
 4. Mesaj yazacaksan o simgeden **"Telefondan mesaj gönderme"**yi aç. Sen kapatana kadar açık kalır.
 5. Bitince simgeden **"Çık"**.
 
-Eşleşen telefon 90 gün hatırlanır; hepsini silmek için simgeden **"Telefonları unut"**.
-- **Mac:** adres bilgisayarın `.local` adıdır, ağ değişse de aynı kalır; karekod yeniden gerekmez. Yalnız bir Wi-Fi ağında denendi. Telefon adı bulamazsa (eski Android, belki telefonun kendi internet paylaşımı) karekodun altındaki IP adresini kullan.
+Eşleşen telefon 90 gün hatırlanır; hepsini silmek için simgeden **"Telefonları unut"**. Bu sayfada **sertifika uyarısı çıkarsa devam etme.**
+- **Mac:** telefon bilgisayarı adıyla (`.local`) bulabiliyorsa ana ekran simgesi ağ adresi değişse de çalışır. Bir ev Wi-Fi'sinde bulundu; **Android telefonun kendi internet paylaşımında bulunmadı**: orada simge açılmaz, menüden "Karekodu göster" deyip yeniden okut.
 - **Windows ve Linux:** adres IP'dir; ağ değişince karekod yeniden okutulur.
 
 Okuma yerelde kalır. **Mesaj göndermek internet ister:** her mesaj küçük bir Claude çağrısıyla iletilir (hesabının kullanımından düşer).

@@ -129,7 +129,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             buffer.removeSubrange(buffer.startIndex...end)
             guard let event = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { continue }
             let text = event["text"] as? String ?? ""
-            let other = (event["other"] as? String).map { "\nAçılmazsa: \($0)" } ?? ""
             let warning = (event["warning"] as? String).map { "\n\($0)" } ?? ""
             switch event["type"] as? String {
             case "qr": // a new phone, or one that was never told this address
@@ -139,12 +138,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 state.title = "Telefon bekleniyor"
                 show(first ? "Okut, sertifikayı kur; kodu yalnız https:// sayfasına yaz" : "Telefon kamerasıyla okut",
                      code: event["link"] as? String,
-                     below: "\(event["address"] as? String ?? "")\nKod: \(event["code"] as? String ?? "")\(other)\(print)\(warning)")
+                     below: "\(event["address"] as? String ?? "")\nKod: \(event["code"] as? String ?? "")\(print)\(warning)")
                 showWindow()
             case "ready": // a remembered phone needs no QR code
                 failed = false
                 state.title = "Hazır ✓"
-                show("Hazır ✓ Kayıtlı telefon bağlanabilir. Menü çubuğundayım.", below: "\(event["address"] as? String ?? "")\(other)")
+                show("Hazır ✓ Kayıtlı telefon: \(event["phones"] as? Int ?? 0). Menü çubuğundayım.",
+                     below: "\(event["address"] as? String ?? "")\nBağlanamazsa menüden \"Karekodu göster\".\(warning)")
                 hideSoon()
             case "paired":
                 state.title = "Telefon bağlı ✓"

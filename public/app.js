@@ -189,4 +189,14 @@ async function pairFromLink() {
   history.replaceState(null, '', '/');
   await fetch('/api/pair', { method: 'POST', body: code, signal: AbortSignal.timeout(6000) }).catch(() => {});
 }
-pairFromLink().finally(refresh);
+
+// The QR code carries the computer's address, which every phone finds. Where the phone also finds its name, move
+// there before pairing: the name survives a network change, so a saved home-screen icon keeps working.
+async function goHome() {
+  const { url } = await (await get('/api/home')).json();
+  if (!url) return;
+  await fetch(`${url}/icon.svg`, { mode: 'no-cors', signal: AbortSignal.timeout(3000) });
+  location.replace(`${url}/${location.hash}`);
+  await new Promise(() => {}); // leaving: the code must not be used up here
+}
+goHome().catch(() => {}).then(pairFromLink).finally(refresh);
