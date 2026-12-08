@@ -4,7 +4,7 @@ const test = require('node:test'), assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), crypto = require('crypto'), tls = require('tls'), net = require('net');
 const STRINGS = require('./public/strings.json');
 const { language, setupServer, localName, lanAddress, ensureCA, serverCert, toView, pairing, deviceStore, createHandler, parseMessages, transcriptStore, addressOf, relayResult, relayer, findOpenssl, claudeCommand, qrRows, qrText, whyNoSending } = require('./server');
-const { spawn, execFileSync } = require('child_process');
+const { spawn, spawnSync, execFileSync } = require('child_process');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ro-'));
 const v4 = (address, internal = false) => [{ family: 'IPv4', address, internal }];
@@ -451,6 +451,17 @@ test('the setup page speaks the phone\'s language, right to left for Arabic', as
   assert.match(await page('ar-EG,ar;q=0.9'), /lang="ar" dir="rtl"/);
   const odd = await page('"><script>');
   assert.ok(odd.includes('lang="en" dir="ltr"') && !odd.includes('<script>') && odd.includes('href="https://192.168.1.5:8443/"'));
+});
+
+test('the guard blocks even when the program itself cannot load', t => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  fs.cpSync(path.join(__dirname, 'vendor'), path.join(dir, 'vendor'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'public'));
+  fs.writeFileSync(path.join(dir, 'public', 'strings.json'), '{ broken');
+  fs.copyFileSync(path.join(__dirname, 'server.js'), path.join(dir, 'server.js'));
+  const run = spawnSync(process.execPath, [path.join(dir, 'server.js'), 'guard', path.join(dir, 'none')], { input: '{}' });
+  assert.equal(run.status, 2);
 });
 
 test('only what the person and Claude said is shown', t => {

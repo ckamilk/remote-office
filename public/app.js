@@ -96,13 +96,13 @@ async function showList() {
   return true;
 }
 
-// A message another session sent; the phone's own arrive this way too, from the relay named "Phone".
-// shortcut: any local session named "Phone" looks like the phone (display only); mark the relay's own if it matters.
+// A message another session sent; the phone's own arrive this way too, from the relay named "Remote Office phone".
+// shortcut: any local session given that name looks like the phone (display only); mark the relay's own if it matters.
 function bubble(m) {
   // the direction goes on the text inside: on the bubble it would also move the bubble to the other side
   const body = auto(el('div', '', ...format(m.text)));
   if (m.who !== 'peer') return el('div', `msg ${m.who}`, body);
-  const mine = m.from === 'Phone';
+  const mine = m.from === 'Remote Office phone';
   return el('div', `msg ${mine ? 'you' : 'claude'}`, el('div', 'from', mine ? t('fromPhone') : t('fromOther', m.from)), body);
 }
 

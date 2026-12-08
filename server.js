@@ -4,6 +4,8 @@
 //   node server.js          Linux only: the control panel, in a terminal
 //   node server.js reset    delete the certificates, settings and the log
 'use strict';
+// The send guard must answer "blocked" (2) even if this program cannot load, say because a file beside it broke.
+if (process.argv[2] === 'guard') process.on('uncaughtException', () => process.exit(2));
 const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto');
 const http = require('http'), https = require('https');
 const { spawn, spawnSync, execFile, execFileSync } = require('child_process');
@@ -390,7 +392,7 @@ function startRun(cwd, [program, ...first]) {
   const settings = JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'SendMessage', hooks: [hook] }] } });
   // `default`, whatever the person's own default mode is: this helper must never run with wider permissions.
   const child = spawn(program, [...first, '-p', '--model', 'haiku', '--permission-mode', 'default', '--tools', RELAY_TOOLS, '--allowedTools', RELAY_TOOLS,
-    '--strict-mcp-config', '--no-session-persistence', '--name', 'Phone', '--system-prompt', RELAY_PROMPT,
+    '--strict-mcp-config', '--no-session-persistence', '--name', 'Remote Office phone', '--system-prompt', RELAY_PROMPT,
     '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--settings', settings], { cwd, windowsHide: true });
   const run = { child, file, fed: false, out: '', errors: '', judge: () => {} };
   const stop = () => { child.kill(); fs.rmSync(file, { force: true }); };
